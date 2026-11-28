@@ -44,5 +44,6 @@ describe('golang-json tests', () => {
       ['TestQuick', 'success'],
       ['TestHang', 'failed']
     ])
+    expect(tests[1].error?.details).toContain('testing/testing.go:2101 +0x4c5')
   })
 })

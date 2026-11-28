@@ -95,7 +95,7 @@ export class GolangJsonParser implements TestParser {
 
         // First and last lines will be generic "test started" and "test finished" lines - remove them
         outputEvents.splice(0, 1)
-        outputEvents.splice(-1, 1)
+        if (lastEvent.Action !== 'output') outputEvents.splice(-1, 1)
 
         const details = outputEvents.join('')
         error = {
