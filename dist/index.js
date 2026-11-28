@@ -61101,7 +61101,7 @@ class GolangJsonParser {
                     .map(e => e.Output ?? '')
                     // Go output prepends indentation to help group tests - remove it
                     .map(o => o.replace(/^ {4}/, ''));
-                // First and last lines will be generic "test started" and "test finished" lines - remove them
+                // An interrupted test can end with a stack frame instead of a finish line.
                 outputEvents.splice(0, 1);
                 if (lastEvent.Action !== 'output')
                     outputEvents.splice(-1, 1);
