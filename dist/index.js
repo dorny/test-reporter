@@ -53142,7 +53142,7 @@ const _summary = new Summary();
  * @deprecated use `core.summary`
  */
 const markdownSummary = (/* unused pure expression or super */ null && (_summary));
-const summary_summary = _summary;
+const summary = _summary;
 //# sourceMappingURL=summary.js.map
 ;// CONCATENATED MODULE: ./node_modules/@actions/core/lib/path-utils.js
 
@@ -59607,7 +59607,11 @@ async function listGitTree(octokit, sha, path) {
                 continue;
             }
             const files = await listGitTree(octokit, tr.sha, `${file}/`);
-            result.push(...files);
+            // Avoid `result.push(...files)`: spreading a large array into call
+            // arguments can exceed V8's argument limit and throw a RangeError.
+            for (const f of files) {
+                result.push(f);
+            }
         }
     }
     return result;
@@ -60268,7 +60272,7 @@ function getTestsReport(ts, runIndex, suiteIndex, options) {
     if (options.listTests === 'failed' && ts.result !== 'failed') {
         return [];
     }
-    const groups = ts.groups;
+    const groups = options.listTests === 'failed' ? ts.failedGroups : ts.groups;
     if (groups.length === 0) {
         return [];
     }
@@ -61092,10 +61096,8 @@ class GolangJsonParser {
             }
             const lastEvent = eventGroup.at(-1);
             const result = lastEvent.Action === 'pass' ? 'success' : lastEvent.Action === 'skip' ? 'skipped' : 'failed';
-            if (lastEvent.Elapsed === undefined) {
-                throw new Error('missing elapsed on final test event');
-            }
-            const time = lastEvent.Elapsed * 1000;
+            // A test stopped by -timeout or a crash has no final pass/fail event, so no Elapsed
+            const time = (lastEvent.Elapsed ?? 0) * 1000;
             let error = undefined;
             if (result !== 'success') {
                 const outputEvents = eventGroup
@@ -61103,9 +61105,10 @@ class GolangJsonParser {
                     .map(e => e.Output ?? '')
                     // Go output prepends indentation to help group tests - remove it
                     .map(o => o.replace(/^ {4}/, ''));
-                // First and last lines will be generic "test started" and "test finished" lines - remove them
+                // An interrupted test can end with a stack frame instead of a finish line.
                 outputEvents.splice(0, 1);
-                outputEvents.splice(-1, 1);
+                if (lastEvent.Action !== 'output')
+                    outputEvents.splice(-1, 1);
                 const details = outputEvents.join('');
                 error = {
                     message: details,
@@ -62155,6 +62158,18 @@ async function retryOnNotFound(fn, wait = external_node_timers_promises_namespac
     return fn();
 }
 
+;// CONCATENATED MODULE: ./lib/utils/summary-utils.js
+
+/**
+ * Appends a report to the job summary, followed by a blank line.
+ * With an `artifact` pattern, every matching artifact gets its own report in the same summary (#675).
+ * The blank line closes the report's last block (a code block, or the `<details>` of a passed run),
+ * so the next report's heading renders as a heading.
+ */
+async function appendSummary(report) {
+    await summary.addRaw(report, true).addEOL().write();
+}
+
 ;// CONCATENATED MODULE: ./lib/parsers/unreal-engine/unreal-json-parser.js
 
 
@@ -62556,6 +62571,7 @@ const sanitizeJSONContentString = (fileContentRaw) => {
 
 
 
+
 async function main() {
     try {
         const testReporter = new TestReporter();
@@ -62712,7 +62728,7 @@ class TestReporter {
             info('Summary content:');
             info(summary);
             this.writeSummaryFile(summary);
-            await summary_summary.addRaw(summary).write();
+            await appendSummary(summary);
         }
         else {
             info(`Creating check run ${name}`);
