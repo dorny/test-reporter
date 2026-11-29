@@ -82,10 +82,8 @@ export class GolangJsonParser implements TestParser {
 
       const result: TestExecutionResult =
         lastEvent.Action === 'pass' ? 'success' : lastEvent.Action === 'skip' ? 'skipped' : 'failed'
-      if (lastEvent.Elapsed === undefined) {
-        throw new Error('missing elapsed on final test event')
-      }
-      const time: number = lastEvent.Elapsed * 1000
+      // A test stopped by -timeout or a crash has no final pass/fail event, so no Elapsed
+      const time: number = (lastEvent.Elapsed ?? 0) * 1000
 
       let error: TestCaseError | undefined = undefined
       if (result !== 'success') {
@@ -95,9 +93,9 @@ export class GolangJsonParser implements TestParser {
           // Go output prepends indentation to help group tests - remove it
           .map(o => o.replace(/^ {4}/, ''))
 
-        // First and last lines will be generic "test started" and "test finished" lines - remove them
+        // An interrupted test can end with a stack frame instead of a finish line.
         outputEvents.splice(0, 1)
-        outputEvents.splice(-1, 1)
+        if (lastEvent.Action !== 'output') outputEvents.splice(-1, 1)
 
         const details = outputEvents.join('')
         error = {

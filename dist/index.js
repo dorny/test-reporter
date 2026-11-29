@@ -61096,10 +61096,8 @@ class GolangJsonParser {
             }
             const lastEvent = eventGroup.at(-1);
             const result = lastEvent.Action === 'pass' ? 'success' : lastEvent.Action === 'skip' ? 'skipped' : 'failed';
-            if (lastEvent.Elapsed === undefined) {
-                throw new Error('missing elapsed on final test event');
-            }
-            const time = lastEvent.Elapsed * 1000;
+            // A test stopped by -timeout or a crash has no final pass/fail event, so no Elapsed
+            const time = (lastEvent.Elapsed ?? 0) * 1000;
             let error = undefined;
             if (result !== 'success') {
                 const outputEvents = eventGroup
@@ -61107,9 +61105,10 @@ class GolangJsonParser {
                     .map(e => e.Output ?? '')
                     // Go output prepends indentation to help group tests - remove it
                     .map(o => o.replace(/^ {4}/, ''));
-                // First and last lines will be generic "test started" and "test finished" lines - remove them
+                // An interrupted test can end with a stack frame instead of a finish line.
                 outputEvents.splice(0, 1);
-                outputEvents.splice(-1, 1);
+                if (lastEvent.Action !== 'output')
+                    outputEvents.splice(-1, 1);
                 const details = outputEvents.join('');
                 error = {
                     message: details,
