@@ -61475,7 +61475,12 @@ class JestJunitParser {
     }
 }
 
+// EXTERNAL MODULE: external "node:assert"
+var external_node_assert_ = __nccwpck_require__(4589);
 ;// CONCATENATED MODULE: ./lib/parsers/mocha-json/mocha-json-parser.js
+
+
+
 
 
 
@@ -61534,10 +61539,15 @@ class MochaJsonParser {
         group.tests.push(testCase);
     }
     getTestCaseError(test) {
-        const details = test.err.stack;
-        const message = test.err.message;
+        const { stack: details, actual, expected, showDiff } = test.err;
         if (details === undefined) {
             return undefined;
+        }
+        let message = test.err.message;
+        if (showDiff === true && actual !== undefined && expected !== undefined && !(0,external_node_util_.isDeepStrictEqual)(actual, expected)) {
+            const diff = new external_node_assert_.AssertionError({ actual, expected, operator: 'deepStrictEqual' }).message;
+            const summary = message ?? getFirstNonEmptyLine(details)?.trim();
+            message = [summary, (0,external_node_util_.stripVTControlCharacters)(diff)].filter(Boolean).join('\n\n');
         }
         let path;
         let line;

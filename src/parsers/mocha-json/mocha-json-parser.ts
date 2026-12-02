@@ -1,3 +1,6 @@
+import {AssertionError} from 'node:assert'
+import {isDeepStrictEqual, stripVTControlCharacters} from 'node:util'
+
 import {ParseOptions, TestParser} from '../../test-parser.js'
 import {
   TestCaseError,
@@ -8,6 +11,7 @@ import {
   TestSuiteResult
 } from '../../test-results.js'
 import {getExceptionSource} from '../../utils/node-utils.js'
+import {getFirstNonEmptyLine} from '../../utils/parse-utils.js'
 import {getBasePath, normalizeFilePath} from '../../utils/path-utils.js'
 import {MochaJson, MochaJsonTest} from './mocha-json-types.js'
 
@@ -76,10 +80,16 @@ export class MochaJsonParser implements TestParser {
   }
 
   private getTestCaseError(test: MochaJsonTest): TestCaseError | undefined {
-    const details = test.err.stack
-    const message = test.err.message
+    const {stack: details, actual, expected, showDiff} = test.err
     if (details === undefined) {
       return undefined
+    }
+
+    let message = test.err.message
+    if (showDiff === true && actual !== undefined && expected !== undefined && !isDeepStrictEqual(actual, expected)) {
+      const diff = new AssertionError({actual, expected, operator: 'deepStrictEqual'}).message
+      const summary = message ?? getFirstNonEmptyLine(details)?.trim()
+      message = [summary, stripVTControlCharacters(diff)].filter(Boolean).join('\n\n')
     }
 
     let path
