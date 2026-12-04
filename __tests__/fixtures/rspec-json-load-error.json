@@ -1,0 +1,15 @@
+{
+  "version": "3.13.7",
+  "messages": [
+    "\nAn error occurred while loading ./spec/broken_spec.rb. - Did you mean?\n                    rspec ./spec/ok_spec.rb\n\nFailure/Error: require_relative '../lib/missing_helper'\n\nLoadError:\n  cannot load such file -- /app/lib/missing_helper\n# ./spec/broken_spec.rb:1:in `require_relative'\n# ./spec/broken_spec.rb:1:in `<top (required)>'\n"
+  ],
+  "examples": [],
+  "summary": {
+    "duration": 3.0097e-05,
+    "example_count": 0,
+    "failure_count": 0,
+    "pending_count": 0,
+    "errors_outside_of_examples_count": 1
+  },
+  "summary_line": "0 examples, 0 failures, 1 error occurred outside of examples"
+}
