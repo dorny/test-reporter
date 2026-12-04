@@ -28,6 +28,19 @@ describe('mocha-json tests', () => {
     expect(result.result).toBe('success')
   })
 
+  it('reports a failed root hook, which has no file', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'mocha-json-root-hook.json')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const parser = new MochaJsonParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse(filePath, fileContent)
+    expect(result.result).toBe('failed')
+    expect(result.failed).toBe(1)
+    expect(result.suites[0].name).toBe(filePath)
+    expect(result.suites[0].groups[0].tests[0].error?.message).toBe('global setup failed')
+  })
+
   it('report from ./reports/mocha-json test results matches snapshot', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'mocha-json.json')
     const outputPath = path.join(__dirname, '__outputs__', 'mocha-json.md')
