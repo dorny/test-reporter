@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<testsuite name="Chrome Headless 131.0.0.0 (Linux x86_64)" package="" timestamp="2026-11-30T12:00:00" id="0" hostname="localhost" tests="4" errors="0" failures="1" time="0.092">
+  <properties>
+    <property name="browser.fullName" value="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"/>
+  </properties>
+  <testcase name="AppComponent should create the app" time="0.023" classname="AppComponent"/>
+  <testcase name="AppComponent should have the 'shop' title" time="0.023" classname="AppComponent"/>
+  <testcase name="CartService total should include shipping" time="0.041" classname="CartService total">
+    <failure type="">Error: Expected 19.99 to be 24.99.
+    at &lt;Jasmine&gt;
+    at UserContext.&lt;anonymous&gt; (src/app/cart.service.spec.ts:31:32)
+    at &lt;Jasmine&gt;</failure>
+  </testcase>
+  <testcase name="CartService total should apply coupons" time="0" classname="CartService total">
+    <skipped/>
+  </testcase>
+  <system-out>
+    <![CDATA[
+]]>
+  </system-out>
+  <system-err/>
+</testsuite>
