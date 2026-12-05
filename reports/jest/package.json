@@ -21,5 +21,9 @@
     "suiteNameTemplate": "{filepath}",
     "classNameTemplate": "{classname}",
     "titleTemplate": "{title}"
+  },
+  "overrides": {
+    "glob": "^14.0.6",
+    "minimatch@>=7.0.0": "^11.0.10"
   }
 }

@@ -10,7 +10,7 @@
     "format": "prettier --write **/*.ts",
     "format-check": "prettier --check **/*.ts",
     "lint": "eslint",
-    "package": "ncc build --license licenses.txt && eolConverter lf 'dist/*'",
+    "package": "ncc build --license licenses.txt",
     "version": "npm run build && npm run package && git add dist/*",
     "test": "NODE_OPTIONS='--experimental-vm-modules' jest --ci --reporters=default --reporters=jest-junit",
     "jest:updatesnapshot": "jest --updateSnapshot",
@@ -57,7 +57,6 @@
     "@typescript-eslint/eslint-plugin": "^8.70.1",
     "@typescript-eslint/parser": "^8.74.0",
     "@vercel/ncc": "^0.45.0",
-    "eol-converter-cli": "^1.1.0",
     "eslint": "^9.39.5",
     "eslint-import-resolver-typescript": "^4.4.5",
     "eslint-plugin-github": "^6.1.2",
@@ -72,7 +71,9 @@
     "typescript": "^6.0.3"
   },
   "overrides": {
-    "sax": "^1.4.3"
+    "sax": "^1.4.3",
+    "glob": "^14.0.6",
+    "minimatch@>=7.0.0": "^11.0.10"
   },
   "jest-junit": {
     "suiteName": "jest tests",
