@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.3.1
+
+### Fixes
+* Fix: report a failed root hook instead of crashing in `mocha-json` reporter https://github.com/dorny/test-reporter/pull/886
+* Fix: report errors outside of examples as failures in `rspec-json` reporter https://github.com/dorny/test-reporter/pull/887
+
+### Documentation
+* Document Karma support through the `java-junit` reporter https://github.com/dorny/test-reporter/pull/883
+
+### Maintenance and security
+* Security: fix all open Dependabot alerts in development dependencies. The bundled action code is not affected. https://github.com/dorny/test-reporter/pull/891
+
 ## 3.3.0
 
 ### Features
