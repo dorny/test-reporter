@@ -35,7 +35,8 @@ export class MochaJsonParser implements TestParser {
     const suitesMap: {[path: string]: TestSuiteResult} = {}
 
     const getSuite = (test: MochaJsonTest): TestSuiteResult => {
-      const path = this.getRelativePath(test.file)
+      // A failed root hook or an error outside any test has no file
+      const path = test.file ? this.getRelativePath(test.file) : resultsPath
       return suitesMap[path] ?? (suitesMap[path] = new TestSuiteResult(path, []))
     }
 

@@ -61502,7 +61502,8 @@ class MochaJsonParser {
     getTestRunResult(resultsPath, mocha) {
         const suitesMap = {};
         const getSuite = (test) => {
-            const path = this.getRelativePath(test.file);
+            // A failed root hook or an error outside any test has no file
+            const path = test.file ? this.getRelativePath(test.file) : resultsPath;
             return suitesMap[path] ?? (suitesMap[path] = new TestSuiteResult(path, []));
         };
         for (const test of mocha.passes) {
