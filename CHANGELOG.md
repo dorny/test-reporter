@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.3.0
+
+### Features
+* Link the badge to its report section when using the GitHub Actions summary https://github.com/dorny/test-reporter/pull/806
+
+### Fixes
+* Fix: retry transient GitHub API failures https://github.com/dorny/test-reporter/pull/867
+* Fix: limit annotations to exactly `max-annotations` https://github.com/dorny/test-reporter/pull/848
+* Fix: handle monorepos with a large number of report files https://github.com/dorny/test-reporter/pull/869
+* Fix: report tests stopped by `-timeout` as failed in `golang-json` reporter https://github.com/dorny/test-reporter/pull/870
+* Fix: report packages that fail without a failed test in `golang-json` reporter https://github.com/dorny/test-reporter/pull/871
+* Fix: omit passing group headings from failed-only reports https://github.com/dorny/test-reporter/pull/873
+* Fix: keep job summary reports apart when several artifacts match https://github.com/dorny/test-reporter/pull/881
+
+### Maintenance and security
+* Security: update the bundled `undici` HTTP client to 6.29.1 to fix high-severity vulnerabilities https://github.com/dorny/test-reporter/pull/857
+* Update development dependencies.
+
 ## 3.2.0
 
 ### Fixes
