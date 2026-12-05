@@ -1,5 +1,6 @@
 export interface RspecJson {
   version: number
+  messages?: string[]
   examples: RspecExample[]
   summary: RspecSummary
   summary_line: string
