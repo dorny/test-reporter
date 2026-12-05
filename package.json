@@ -71,7 +71,9 @@
     "typescript": "^6.0.3"
   },
   "overrides": {
-    "sax": "^1.4.3"
+    "sax": "^1.4.3",
+    "glob": "^14.0.6",
+    "minimatch@>=7.0.0": "^11.0.10"
   },
   "jest-junit": {
     "suiteName": "jest tests",
