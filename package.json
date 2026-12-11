@@ -55,7 +55,7 @@
     "@types/picomatch": "^4.0.3",
     "@types/xml2js": "^0.4.14",
     "@typescript-eslint/eslint-plugin": "^8.70.1",
-    "@typescript-eslint/parser": "^8.74.0",
+    "@typescript-eslint/parser": "^8.75.0",
     "@vercel/ncc": "^0.45.0",
     "eslint": "^9.39.5",
     "eslint-import-resolver-typescript": "^4.4.5",
