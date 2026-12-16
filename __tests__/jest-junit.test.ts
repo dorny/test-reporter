@@ -488,6 +488,20 @@ describe('jest-junit tests', () => {
       expect(single.suites[0].name).toBe('SingleRoot')
     })
 
+    it('handles self-closing root and nested testsuite elements', async () => {
+      const parser = new JestJunitParser({parseErrors: true, trackedFiles: []})
+
+      const emptySingle = await parser.parse('empty-single.xml', '<testsuite/>')
+      expect(emptySingle.tests).toBe(0)
+      expect(emptySingle.suites).toEqual([])
+      expect(emptySingle.result).toBe('success')
+
+      const emptyNested = await parser.parse('empty-nested.xml', '<testsuites><testsuite/></testsuites>')
+      expect(emptyNested.tests).toBe(0)
+      expect(emptyNested.suites).toEqual([])
+      expect(emptyNested.result).toBe('success')
+    })
+
     it('rejects genuinely invalid XML', async () => {
       const parser = new JestJunitParser({parseErrors: true, trackedFiles: []})
       await expect(parser.parse('bad.xml', '<testsuites><broken>')).rejects.toThrow(/Invalid XML at bad\.xml/)

@@ -61408,6 +61408,9 @@ class JestJunitParser {
         }
         else if (reportOrSuite != null && reportOrSuite.testsuite !== undefined) {
             const suite = reportOrSuite.testsuite;
+            if (!suite || typeof suite !== 'object') {
+                return new TestRunResult(path, []);
+            }
             ju = {
                 testsuites: {
                     $: suite.$?.time !== undefined ? { time: suite.$.time } : undefined,
@@ -61438,6 +61441,9 @@ class JestJunitParser {
     }
     collectSuites(results, testsuites, parentName = '') {
         for (const ts of testsuites) {
+            if (!ts || typeof ts !== 'object') {
+                continue;
+            }
             const ownName = this.escapeCharacters((ts.$?.name ?? '').trim());
             const name = parentName && ownName ? `${parentName} › ${ownName}` : ownName || parentName;
             const hasNestedSuites = Array.isArray(ts.testsuite) && ts.testsuite.length > 0;
