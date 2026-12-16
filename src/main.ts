@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   }
 }
 
-class TestReporter {
+export class TestReporter {
   readonly artifact = core.getInput('artifact', {required: false})
   readonly name = core.getInput('name', {required: true})
   readonly path = core.getInput('path', {required: true})
@@ -122,10 +122,11 @@ class TestReporter {
       : new LocalFileProvider(this.name, pattern)
 
     const parseErrors = this.maxAnnotations > 0
-    const trackedFiles = parseErrors ? await inputProvider.listTrackedFiles() : []
+    const collectTrackedFiles = parseErrors && !this.useActionsSummary
+    const trackedFiles = collectTrackedFiles ? await inputProvider.listTrackedFiles() : []
     const workDir = this.artifact ? undefined : normalizeDirPath(process.cwd(), true)
 
-    if (parseErrors) core.info(`Found ${trackedFiles.length} files tracked by GitHub`)
+    if (collectTrackedFiles) core.info(`Found ${trackedFiles.length} files tracked by GitHub`)
 
     const options: ParseOptions = {
       workDir,
@@ -338,4 +339,6 @@ class TestReporter {
   }
 }
 
-main()
+if (process.env.JEST_WORKER_ID === undefined) {
+  main()
+}

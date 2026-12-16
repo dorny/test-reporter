@@ -1,11 +1,25 @@
 import * as core from '@actions/core'
 import {getExecOutput} from '@actions/exec'
 
-export async function listFiles(): Promise<string[]> {
+export type ExecOutputFn = typeof getExecOutput
+
+export async function listFiles(execFn: ExecOutputFn = getExecOutput): Promise<string[]> {
   core.startGroup('Listing all files tracked by git')
   let output = ''
   try {
-    output = (await getExecOutput('git', ['ls-files', '-z'])).stdout
+    output = (await execFn('git', ['ls-files', '-z'])).stdout
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (message.includes('Unable to locate executable file') || message.includes('ENOENT')) {
+      core.warning(
+        'Unable to locate git executable. Skipping tracked file discovery; file-level code annotations will not be linked to repository files.'
+      )
+    } else {
+      core.warning(
+        `Failed to list git tracked files (${message}). Skipping tracked file discovery; file-level code annotations will not be linked to repository files.`
+      )
+    }
+    return []
   } finally {
     fixStdOutNullTermination()
     core.endGroup()

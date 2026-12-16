@@ -51743,8 +51743,30 @@ module.exports.promise = queueAsPromised
 /******/ /* webpack/runtime/asset-relocator-loader */
 /******/ if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = decodeURIComponent(new URL('.', import.meta.url).pathname).slice(import.meta.url.match(/^file:\/\/\/\w:/) ? 1 : 0, -1) + "/";
 /******/ 
+/******/ /* webpack/runtime/define property getters */
+/******/ (() => {
+/******/ 	// define getter functions for harmony exports
+/******/ 	__nccwpck_require__.d = (exports, definition) => {
+/******/ 		for(var key in definition) {
+/******/ 			if(__nccwpck_require__.o(definition, key) && !__nccwpck_require__.o(exports, key)) {
+/******/ 				Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
+/******/ 			}
+/******/ 		}
+/******/ 	};
+/******/ })();
+/******/ 
+/******/ /* webpack/runtime/hasOwnProperty shorthand */
+/******/ (() => {
+/******/ 	__nccwpck_require__.o = (obj, prop) => (Object.prototype.hasOwnProperty.call(obj, prop))
+/******/ })();
+/******/ 
 /************************************************************************/
 var __webpack_exports__ = {};
+
+// EXPORTS
+__nccwpck_require__.d(__webpack_exports__, {
+  I: () => (/* binding */ TestReporter)
+});
 
 // EXTERNAL MODULE: external "os"
 var external_os_ = __nccwpck_require__(857);
@@ -59798,11 +59820,21 @@ var out = __nccwpck_require__(5648);
 ;// CONCATENATED MODULE: ./lib/utils/git.js
 
 
-async function git_listFiles() {
+async function git_listFiles(execFn = getExecOutput) {
     startGroup('Listing all files tracked by git');
     let output = '';
     try {
-        output = (await getExecOutput('git', ['ls-files', '-z'])).stdout;
+        output = (await execFn('git', ['ls-files', '-z'])).stdout;
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (message.includes('Unable to locate executable file') || message.includes('ENOENT')) {
+            warning('Unable to locate git executable. Skipping tracked file discovery; file-level code annotations will not be linked to repository files.');
+        }
+        else {
+            warning(`Failed to list git tracked files (${message}). Skipping tracked file discovery; file-level code annotations will not be linked to repository files.`);
+        }
+        return [];
     }
     finally {
         fixStdOutNullTermination();
@@ -62655,9 +62687,10 @@ class TestReporter {
             ? new ArtifactProvider(this.octokit, this.artifact, this.name, pattern, this.context.sha, this.context.runId, this.token)
             : new LocalFileProvider(this.name, pattern);
         const parseErrors = this.maxAnnotations > 0;
-        const trackedFiles = parseErrors ? await inputProvider.listTrackedFiles() : [];
+        const collectTrackedFiles = parseErrors && !this.useActionsSummary;
+        const trackedFiles = collectTrackedFiles ? await inputProvider.listTrackedFiles() : [];
         const workDir = this.artifact ? undefined : normalizeDirPath(process.cwd(), true);
-        if (parseErrors)
+        if (collectTrackedFiles)
             info(`Found ${trackedFiles.length} files tracked by GitHub`);
         const options = {
             workDir,
@@ -62837,5 +62870,9 @@ class TestReporter {
         }
     }
 }
-main();
+if (process.env.JEST_WORKER_ID === undefined) {
+    main();
+}
 
+var __webpack_exports__TestReporter = __webpack_exports__.I;
+export { __webpack_exports__TestReporter as TestReporter };
