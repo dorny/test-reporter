@@ -60338,28 +60338,19 @@ function encodeImgShieldsURIComponent(component) {
     return encodeURIComponent(component).replace(/-/g, '--').replace(/_/g, '__');
 }
 
-;// CONCATENATED MODULE: ./lib/parsers/dart-json/dart-json-types.js
-/// reflects documentation at https://github.com/dart-lang/test/blob/master/pkgs/test/doc/json_reporter.md
-function isSuiteEvent(event) {
-    return event.type === 'suite';
-}
-function isGroupEvent(event) {
-    return event.type === 'group';
-}
-function isTestStartEvent(event) {
-    return event.type === 'testStart';
-}
-function isTestDoneEvent(event) {
-    return event.type === 'testDone';
-}
-function isErrorEvent(event) {
-    return event.type === 'error';
-}
-function isDoneEvent(event) {
-    return event.type === 'done';
-}
-function isMessageEvent(event) {
-    return event.type === 'print';
+;// CONCATENATED MODULE: ./node_modules/strip-bom/index.js
+function stripBom(string) {
+	if (typeof string !== 'string') {
+		throw new TypeError(`Expected a string, got ${typeof string}`);
+	}
+
+	// Catches EFBBBF (UTF-8 BOM) because the buffer-to-string
+	// conversion translates it to FEFF (UTF-16 BOM).
+	if (string.charCodeAt(0) === 0xFEFF) {
+		return string.slice(1);
+	}
+
+	return string;
 }
 
 ;// CONCATENATED MODULE: ./lib/test-results.js
@@ -60482,6 +60473,208 @@ class TestCaseResult {
         this.time = time;
         this.error = error;
     }
+}
+
+;// CONCATENATED MODULE: ./lib/parsers/ctrf-json/ctrf-json-parser.js
+
+
+
+
+class CtrfJsonParser {
+    options;
+    assumedWorkDir;
+    constructor(options) {
+        this.options = options;
+    }
+    async parse(filePath, content) {
+        const report = this.parseJson(filePath, content);
+        this.validateReport(filePath, report);
+        const result = this.getTestRunResult(filePath, report);
+        result.sort(true);
+        return Promise.resolve(result);
+    }
+    parseJson(filePath, content) {
+        try {
+            return JSON.parse(stripBom(content));
+        }
+        catch (e) {
+            throw new Error(`Invalid JSON at ${filePath}\n\n${e}`);
+        }
+    }
+    validateReport(filePath, report) {
+        if (!report || typeof report !== 'object') {
+            throw new Error(`Invalid CTRF report at ${filePath}: expected a JSON object`);
+        }
+        const candidate = report;
+        if (!candidate.results || typeof candidate.results !== 'object') {
+            throw new Error(`Invalid CTRF report at ${filePath}: missing required 'results' object`);
+        }
+        if (!Array.isArray(candidate.results.tests)) {
+            throw new Error(`Invalid CTRF report at ${filePath}: missing required 'results.tests' array`);
+        }
+    }
+    getTestRunResult(filePath, report) {
+        const suitesMap = new Map();
+        const defaultSuiteName = report.results.tool?.name?.trim() || filePath;
+        for (let i = 0; i < report.results.tests.length; i++) {
+            const test = report.results.tests[i];
+            if (!test || typeof test !== 'object' || typeof test.name !== 'string' || typeof test.status !== 'string') {
+                throw new Error(`Invalid CTRF report at ${filePath}: test at index ${i} is missing required 'name' or 'status' field`);
+            }
+            const { suiteName, groupName } = this.resolveSuiteAndGroup(test, defaultSuiteName);
+            let suite = suitesMap.get(suiteName);
+            if (suite === undefined) {
+                suite = new TestSuiteResult(suiteName, []);
+                suitesMap.set(suiteName, suite);
+            }
+            let group = suite.groups.find(g => g.name === groupName);
+            if (group === undefined) {
+                group = new TestGroupResult(groupName, []);
+                suite.groups.push(group);
+            }
+            const result = this.mapStatus(test.status);
+            const duration = typeof test.duration === 'number' && !isNaN(test.duration) && test.duration >= 0 ? test.duration : 0;
+            const error = this.getTestCaseError(test, result);
+            group.tests.push(new TestCaseResult(test.name.trim(), result, duration, error));
+        }
+        const totalTime = this.getTotalTime(report);
+        return new TestRunResult(filePath, Array.from(suitesMap.values()), totalTime);
+    }
+    resolveSuiteAndGroup(test, defaultSuiteName) {
+        const suiteParts = this.normalizeSuiteParts(test.suite);
+        if (test.filePath && test.filePath.trim().length > 0) {
+            const normalizedFile = normalizeFilePath(test.filePath.trim());
+            const groupName = suiteParts.length > 0 ? suiteParts.join(' › ') : undefined;
+            return { suiteName: normalizedFile, groupName };
+        }
+        if (suiteParts.length > 1) {
+            return {
+                suiteName: suiteParts[0],
+                groupName: suiteParts.slice(1).join(' › ')
+            };
+        }
+        if (suiteParts.length === 1) {
+            return { suiteName: suiteParts[0], groupName: undefined };
+        }
+        return { suiteName: defaultSuiteName, groupName: undefined };
+    }
+    normalizeSuiteParts(suite) {
+        if (Array.isArray(suite)) {
+            return suite.map(part => (typeof part === 'string' ? part.trim() : '')).filter(part => part.length > 0);
+        }
+        if (typeof suite === 'string' && suite.trim().length > 0) {
+            return [suite.trim()];
+        }
+        return [];
+    }
+    mapStatus(status) {
+        switch (status.toLowerCase()) {
+            case 'passed':
+                return 'success';
+            case 'failed':
+                return 'failed';
+            case 'skipped':
+            case 'pending':
+            case 'other':
+                return 'skipped';
+            default:
+                return 'failed';
+        }
+    }
+    getTestCaseError(test, result) {
+        if (!this.options.parseErrors || result !== 'failed') {
+            return undefined;
+        }
+        const message = typeof test.message === 'string' && test.message.trim().length > 0 ? test.message.trim() : undefined;
+        const trace = typeof test.trace === 'string' && test.trace.trim().length > 0 ? test.trace.trim() : undefined;
+        if (!message && !trace && !test.filePath) {
+            return undefined;
+        }
+        let details = '';
+        if (message && trace) {
+            details = trace.includes(message) ? trace : `${message}\n${trace}`;
+        }
+        else {
+            details = trace ?? message ?? '';
+        }
+        let errorPath;
+        let line;
+        if (test.filePath) {
+            const relativePath = this.toTrackedRelativePath(test.filePath);
+            if (relativePath) {
+                errorPath = relativePath;
+                if (typeof test.line === 'number' && Number.isInteger(test.line) && test.line > 0) {
+                    line = test.line;
+                }
+            }
+        }
+        if (!errorPath && trace) {
+            const src = getExceptionSource(trace, this.options.trackedFiles, file => this.getRelativePath(file));
+            if (src) {
+                errorPath = src.path;
+                line = src.line;
+            }
+        }
+        return {
+            path: errorPath,
+            line,
+            message,
+            details
+        };
+    }
+    getTotalTime(report) {
+        const summary = report.results.summary;
+        if (summary &&
+            typeof summary.start === 'number' &&
+            typeof summary.stop === 'number' &&
+            !isNaN(summary.start) &&
+            !isNaN(summary.stop) &&
+            summary.stop >= summary.start) {
+            return summary.stop - summary.start;
+        }
+        return undefined;
+    }
+    toTrackedRelativePath(fileStr) {
+        const relative = this.getRelativePath(fileStr);
+        return this.options.trackedFiles.includes(relative) ? relative : undefined;
+    }
+    getRelativePath(filePath) {
+        let normalized = normalizeFilePath(filePath);
+        const workDir = this.getWorkDir(normalized);
+        if (workDir !== undefined && normalized.startsWith(workDir)) {
+            normalized = normalized.substring(workDir.length);
+        }
+        return normalized;
+    }
+    getWorkDir(filePath) {
+        return (this.options.workDir ??
+            this.assumedWorkDir ??
+            (this.assumedWorkDir = getBasePath(filePath, this.options.trackedFiles)));
+    }
+}
+
+;// CONCATENATED MODULE: ./lib/parsers/dart-json/dart-json-types.js
+/// reflects documentation at https://github.com/dart-lang/test/blob/master/pkgs/test/doc/json_reporter.md
+function isSuiteEvent(event) {
+    return event.type === 'suite';
+}
+function isGroupEvent(event) {
+    return event.type === 'group';
+}
+function isTestStartEvent(event) {
+    return event.type === 'testStart';
+}
+function isTestDoneEvent(event) {
+    return event.type === 'testDone';
+}
+function isErrorEvent(event) {
+    return event.type === 'error';
+}
+function isDoneEvent(event) {
+    return event.type === 'done';
+}
+function isMessageEvent(event) {
+    return event.type === 'print';
 }
 
 ;// CONCATENATED MODULE: ./lib/parsers/dart-json/dart-json-parser.js
@@ -62583,6 +62776,7 @@ const sanitizeJSONContentString = (fileContentRaw) => {
 
 
 
+
 async function main() {
     try {
         const testReporter = new TestReporter();
@@ -62804,6 +62998,8 @@ class TestReporter {
     }
     getParser(reporter, options) {
         switch (reporter) {
+            case 'ctrf-json':
+                return new CtrfJsonParser(options);
             case 'dart-json':
                 return new DartJsonParser(options, 'dart');
             case 'dotnet-nunit':

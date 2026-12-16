@@ -24,6 +24,7 @@ inputs:
   reporter:
     description: |
       Format of test results. Supported options:
+        - ctrf-json
         - dart-json
         - dotnet-nunit
         - dotnet-trx
