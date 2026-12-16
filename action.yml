@@ -63,6 +63,24 @@ inputs:
         - none
     required: false
     default: 'all'
+  table-summary:
+    description: |
+      Controls which rows are included in summary tables (report and test suite tables). Supported options:
+        - all
+        - failed
+        - none
+      When omitted, inherits the behavior of list-files and list-suites.
+    required: false
+    default: ''
+  details-summary:
+    description: |
+      Controls which detailed test sections are included in the report. Supported options:
+        - all
+        - failed
+        - none
+      When omitted, inherits the behavior of only-summary, list-suites, and list-tests.
+    required: false
+    default: ''
   max-annotations:
     description: |
       Limits number of created annotations with error message and stack trace captured during test execution.

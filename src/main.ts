@@ -52,6 +52,10 @@ class TestReporter {
   readonly listSuites = core.getInput('list-suites', {required: true}) as 'all' | 'failed' | 'none'
   readonly listTests = core.getInput('list-tests', {required: true}) as 'all' | 'failed' | 'none'
   readonly listFiles = core.getInput('list-files', {required: true}) as 'all' | 'failed' | 'none'
+  readonly tableSummaryInput = core.getInput('table-summary', {required: false})
+  readonly detailsSummaryInput = core.getInput('details-summary', {required: false})
+  readonly tableSummary = (this.tableSummaryInput || undefined) as 'all' | 'failed' | 'none' | undefined
+  readonly detailsSummary = (this.detailsSummaryInput || undefined) as 'all' | 'failed' | 'none' | undefined
   readonly maxAnnotations = parseInt(core.getInput('max-annotations', {required: true}))
   readonly failOnError = core.getInput('fail-on-error', {required: true}) === 'true'
   readonly failOnEmpty = core.getInput('fail-on-empty', {required: true}) === 'true'
@@ -82,6 +86,26 @@ class TestReporter {
 
     if (this.listFiles !== 'all' && this.listFiles !== 'failed' && this.listFiles !== 'none') {
       core.setFailed(`Input parameter 'list-files' has invalid value`)
+      return
+    }
+
+    if (
+      this.tableSummary !== undefined &&
+      this.tableSummary !== 'all' &&
+      this.tableSummary !== 'failed' &&
+      this.tableSummary !== 'none'
+    ) {
+      core.setFailed(`Input parameter 'table-summary' has invalid value`)
+      return
+    }
+
+    if (
+      this.detailsSummary !== undefined &&
+      this.detailsSummary !== 'all' &&
+      this.detailsSummary !== 'failed' &&
+      this.detailsSummary !== 'none'
+    ) {
+      core.setFailed(`Input parameter 'details-summary' has invalid value`)
       return
     }
 
@@ -200,7 +224,9 @@ class TestReporter {
       useActionsSummary,
       badgeTitle,
       reportTitle,
-      collapsed
+      collapsed,
+      tableSummary,
+      detailsSummary
     } = this
 
     const passed = results.reduce((sum, tr) => sum + tr.passed, 0)
@@ -223,7 +249,9 @@ class TestReporter {
           useActionsSummary,
           badgeTitle,
           reportTitle,
-          collapsed
+          collapsed,
+          tableSummary,
+          detailsSummary
         },
         shortSummary
       )
@@ -259,7 +287,9 @@ class TestReporter {
         useActionsSummary,
         badgeTitle,
         reportTitle,
-        collapsed
+        collapsed,
+        tableSummary,
+        detailsSummary
       })
 
       core.info('Creating annotations')

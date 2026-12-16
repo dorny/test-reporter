@@ -364,4 +364,124 @@ describe('getReport', () => {
       expect(report).toContain('failing-file-2.spec.ts')
     })
   })
+
+  describe('table-summary and details-summary parameters (#670)', () => {
+    function createMultiSuiteRun(): TestRunResult[] {
+      const passingSuite = new TestSuiteResult('passing-suite', [
+        new TestGroupResult('pass-group', [
+          new TestCaseResult('pass-1', 'success', 10),
+          new TestCaseResult('skip-1', 'skipped', 0)
+        ])
+      ])
+      const failingSuite = new TestSuiteResult('failing-suite', [
+        new TestGroupResult('mixed-group', [
+          new TestCaseResult('pass-2', 'success', 15),
+          new TestCaseResult('fail-1', 'failed', 20, {message: 'Boom', details: 'Error: Boom'}),
+          new TestCaseResult('skip-2', 'skipped', 0)
+        ])
+      ])
+
+      return [
+        new TestRunResult('all-pass.xml', [passingSuite]),
+        new TestRunResult('mixed-results.xml', [passingSuite, failingSuite])
+      ]
+    }
+
+    it('table-summary="failed" filters report and suite tables to failed entries without altering badge counts', () => {
+      const runs = createMultiSuiteRun()
+      const report = getReport(runs, {
+        ...DEFAULT_OPTIONS,
+        tableSummary: 'failed',
+        detailsSummary: 'all'
+      })
+
+      // Badge still reflects total counts across all runs (3 passed, 1 failed, 3 skipped)
+      expect(report).toContain('3%20passed%2C%201%20failed%2C%203%20skipped-critical')
+      // Top-level table only lists the failed file
+      expect(report).toContain('|Report|Passed|Failed|Skipped|Time|')
+      expect(report).toContain('|[mixed-results.xml]')
+      expect(report).not.toContain('|[all-pass.xml]')
+      // Suite table only lists the failed suite
+      expect(report).toContain('|[failing-suite]')
+      expect(report).not.toContain('|[passing-suite]')
+    })
+
+    it('table-summary="none" omits both report and suite tables while keeping details when details-summary="failed"', () => {
+      const runs = createMultiSuiteRun()
+      const report = getReport(runs, {
+        ...DEFAULT_OPTIONS,
+        tableSummary: 'none',
+        detailsSummary: 'failed'
+      })
+
+      expect(report).not.toContain('|Report|Passed|Failed|Skipped|Time|')
+      expect(report).not.toContain('|Test suite|Passed|Failed|Skipped|Time|')
+      expect(report).toContain('failing-suite')
+      expect(report).toContain('fail-1')
+      expect(report).not.toContain('pass-1')
+      expect(report).not.toContain('pass-2')
+      expect(report).not.toContain('skip-1')
+      expect(report).toContain('3%20passed%2C%201%20failed%2C%203%20skipped-critical')
+    })
+
+    it('details-summary="none" omits detailed suite/test sections while keeping summary table', () => {
+      const runs = createMultiSuiteRun()
+      const report = getReport(runs, {
+        ...DEFAULT_OPTIONS,
+        tableSummary: 'failed',
+        detailsSummary: 'none'
+      })
+
+      expect(report).toContain('|Report|Passed|Failed|Skipped|Time|')
+      expect(report).toContain('mixed-results.xml')
+      expect(report).not.toContain('all-pass.xml')
+      expect(report).not.toContain('|Test suite|Passed|Failed|Skipped|Time|')
+      expect(report).not.toContain('fail-1')
+    })
+
+    it('table-summary="all" and details-summary="failed" shows full table with failed-only details', () => {
+      const runs = createMultiSuiteRun()
+      const report = getReport(runs, {
+        ...DEFAULT_OPTIONS,
+        tableSummary: 'all',
+        detailsSummary: 'failed'
+      })
+
+      expect(report).toContain('|[all-pass.xml]')
+      expect(report).toContain('|[mixed-results.xml]')
+      expect(report).toContain('fail-1')
+      expect(report).not.toContain('pass-2')
+    })
+
+    it('handles empty reports cleanly with table-summary and details-summary', () => {
+      const emptyRuns = [new TestRunResult('empty.xml', [])]
+      const report = getReport(emptyRuns, {
+        ...DEFAULT_OPTIONS,
+        tableSummary: 'failed',
+        detailsSummary: 'failed'
+      })
+
+      expect(report).toContain('none-yellow')
+      expect(report).not.toContain('|Report|Passed|Failed|Skipped|Time|')
+    })
+
+    it('keeps large multi-file reports concise when table-summary="failed" and details-summary="failed"', () => {
+      const runs: TestRunResult[] = []
+      for (let i = 0; i < 1000; i++) {
+        runs.push(createTestResult(`passing-file-${i}.xml`, 5, 0, 0))
+      }
+      runs.push(createTestResult('one-failing-file.xml', 4, 1, 0))
+
+      const report = getReport(runs, {
+        ...DEFAULT_OPTIONS,
+        tableSummary: 'failed',
+        detailsSummary: 'failed'
+      })
+
+      expect(report).toContain('5004%20passed%2C%201%20failed-critical')
+      expect(report).toContain('one-failing-file.xml')
+      expect(report).not.toContain('passing-file-0.xml')
+      expect(report).not.toContain('has been trimmed**')
+    })
+  })
 })
