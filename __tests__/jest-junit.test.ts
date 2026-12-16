@@ -395,4 +395,103 @@ describe('jest-junit tests', () => {
     fs.mkdirSync(path.dirname(outputPath), {recursive: true})
     fs.writeFileSync(outputPath, report)
   })
+
+  describe('Pester and defensive JUnit XML parsing (#661)', () => {
+    it('parses the Pester JUnit XML fixture with BOM and attribute-only failure elements', async () => {
+      const fixturePath = path.join(__dirname, 'fixtures', 'pester-junit.xml')
+      const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+      const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+      const parser = new JestJunitParser({parseErrors: true, trackedFiles: []})
+      const result = await parser.parse(filePath, fileContent)
+
+      expect(result.tests).toBe(5)
+      expect(result.passed).toBe(3)
+      expect(result.failed).toBe(2)
+      expect(result.skipped).toBe(0)
+      expect(result.result).toBe('failed')
+
+      const failedTests = result.suites[0].groups[0].failedTests
+      expect(failedTests).toHaveLength(2)
+      expect(failedTests[0].name).toBe('Disable-NfcAnswerToReset.Works positive.Disable NFC AnswerToReset')
+      expect(failedTests[0].error?.details).toBe(
+        'This test should run but it did not. Most likely a setup in some parent block failed.'
+      )
+      expect(failedTests[1].name).toBe('Disable-NfcAnswerToReset.Works positive.Pipeline')
+    })
+
+    it('handles missing optional attributes, missing classname, and missing test names', async () => {
+      const parser = new JestJunitParser({parseErrors: true, trackedFiles: []})
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <testsuites>
+        <testsuite>
+          <testcase name="no-classname-pass"/>
+          <testcase>
+            <skipped/>
+          </testcase>
+          <testcase name="type-only-failure">
+            <failure type="RuntimeException"/>
+          </testcase>
+          <testcase name="empty-failure">
+            <failure/>
+          </testcase>
+        </testsuite>
+      </testsuites>`
+
+      const result = await parser.parse('minimal.xml', xml)
+
+      expect(result.tests).toBe(4)
+      expect(result.passed).toBe(1)
+      expect(result.skipped).toBe(1)
+      expect(result.failed).toBe(2)
+      expect(result.suites[0].name).toBe('')
+      expect(result.suites[0].groups[0].name).toBeUndefined()
+      expect(result.suites[0].groups[0].tests[1].name).toBe('')
+      expect(result.suites[0].groups[0].tests[2].error?.details).toBe('RuntimeException')
+      expect(result.suites[0].groups[0].tests[3].error?.details).toBe('')
+    })
+
+    it('handles nested testsuite elements and single testsuite root element', async () => {
+      const parser = new JestJunitParser({parseErrors: true, trackedFiles: []})
+      const nestedXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <testsuites time="1.5">
+        <testsuite name="Outer" time="1.5">
+          <testsuite name="InnerA" time="0.5">
+            <testcase classname="InnerA" name="passes" time="0.5"/>
+          </testsuite>
+          <testsuite name="InnerB" time="1.0">
+            <testcase classname="InnerB" name="fails" time="0.7">
+              <failure message="boom"/>
+            </testcase>
+            <testcase classname="InnerB" name="skips" time="0.3">
+              <skipped message="not supported"/>
+            </testcase>
+          </testsuite>
+        </testsuite>
+      </testsuites>`
+
+      const nested = await parser.parse('nested.xml', nestedXml)
+      expect(nested.tests).toBe(3)
+      expect(nested.passed).toBe(1)
+      expect(nested.failed).toBe(1)
+      expect(nested.skipped).toBe(1)
+      expect(nested.suites.map(s => s.name)).toEqual(['Outer › InnerA', 'Outer › InnerB'])
+
+      const singleRootXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <testsuite name="SingleRoot" time="0.25">
+        <testcase classname="SingleRoot" name="works" time="0.25"/>
+      </testsuite>`
+
+      const single = await parser.parse('single.xml', singleRootXml)
+      expect(single.tests).toBe(1)
+      expect(single.passed).toBe(1)
+      expect(single.suites[0].name).toBe('SingleRoot')
+    })
+
+    it('rejects genuinely invalid XML', async () => {
+      const parser = new JestJunitParser({parseErrors: true, trackedFiles: []})
+      await expect(parser.parse('bad.xml', '<testsuites><broken>')).rejects.toThrow(/Invalid XML at bad\.xml/)
+      await expect(parser.parse('wrong-root.xml', '<unexpected/>')).rejects.toThrow(/Invalid XML at wrong-root\.xml/)
+    })
+  })
 })

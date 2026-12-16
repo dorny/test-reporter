@@ -1,0 +1,25 @@
+﻿<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<testsuites xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="junit_schema_4.xsd" name="Pester" tests="5" errors="1" failures="2" disabled="0" time="2.523">
+  <testsuite name="C:\Program Files\Systola\SystoLock\Authentication Server\Tests\Management.Automation.Tests\Proximity\Disable-NfcAnswerToReset.tests.ps1" tests="5" errors="0" failures="2" hostname="DCCA22" id="0" skipped="0" disabled="0" package="C:\Program Files\Systola\SystoLock\Authentication Server\Tests\Management.Automation.Tests\Proximity\Disable-NfcAnswerToReset.tests.ps1" time="2.523">
+    <properties>
+      <property name="clr-version" value="4.0.30319.42000" />
+      <property name="user-domain" value="SYSTOLOCK" />
+      <property name="cwd" value="C:\Program Files\Systola\SystoLock\Authentication Server\Tests\Management.Automation.Tests" />
+      <property name="platform" value="Microsoft Windows Server 2022 Standard|C:\Windows|\Device\Harddisk0\Partition3" />
+      <property name="machine-name" value="DCCA22" />
+      <property name="framework-version" value="5.7.1" />
+      <property name="os-version" value="10.0.20348" />
+      <property name="junit-version" value="4" />
+      <property name="user" value="Administrator" />
+    </properties>
+    <testcase name="Disable-NfcAnswerToReset.Common.Exists" status="Passed" classname="C:\Program Files\Systola\SystoLock\Authentication Server\Tests\Management.Automation.Tests\Proximity\Disable-NfcAnswerToReset.tests.ps1" assertions="0" time="0.018" />
+    <testcase name="Disable-NfcAnswerToReset.Common.Help presence" status="Passed" classname="C:\Program Files\Systola\SystoLock\Authentication Server\Tests\Management.Automation.Tests\Proximity\Disable-NfcAnswerToReset.tests.ps1" assertions="0" time="0.097" />
+    <testcase name="Disable-NfcAnswerToReset.Works positive.Disable NFC AnswerToReset" status="Failed" classname="C:\Program Files\Systola\SystoLock\Authentication Server\Tests\Management.Automation.Tests\Proximity\Disable-NfcAnswerToReset.tests.ps1" assertions="0" time="0.000">
+      <failure message="This test should run but it did not. Most likely a setup in some parent block failed."></failure>
+    </testcase>
+    <testcase name="Disable-NfcAnswerToReset.Works positive.Pipeline" status="Failed" classname="C:\Program Files\Systola\SystoLock\Authentication Server\Tests\Management.Automation.Tests\Proximity\Disable-NfcAnswerToReset.tests.ps1" assertions="0" time="0.000">
+      <failure message="This test should run but it did not. Most likely a setup in some parent block failed."></failure>
+    </testcase>
+    <testcase name="Disable-NfcAnswerToReset.Works negative.Bad answer" status="Passed" classname="C:\Program Files\Systola\SystoLock\Authentication Server\Tests\Management.Automation.Tests\Proximity\Disable-NfcAnswerToReset.tests.ps1" assertions="0" time="0.025" />
+  </testsuite>
+</testsuites>

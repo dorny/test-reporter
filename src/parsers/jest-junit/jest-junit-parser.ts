@@ -1,7 +1,8 @@
 import {ParseOptions, TestParser} from '../../test-parser.js'
+import stripBom from 'strip-bom'
 import {parseStringPromise} from 'xml2js'
 
-import {JunitReport, TestCase, TestSuite} from './jest-junit-types.js'
+import {JunitReport, SingleSuiteReport, TestCase, TestSuite} from './jest-junit-types.js'
 import {getExceptionSource} from '../../utils/node-utils.js'
 import {getBasePath, normalizeFilePath} from '../../utils/path-utils.js'
 
@@ -20,31 +21,62 @@ export class JestJunitParser implements TestParser {
   constructor(readonly options: ParseOptions) {}
 
   async parse(path: string, content: string): Promise<TestRunResult> {
-    const ju = await this.getJunitReport(path, content)
+    const reportOrSuite = await this.getJunitReport(path, content)
+    const isReport = reportOrSuite != null && (reportOrSuite as JunitReport).testsuites !== undefined
+
+    let ju: JunitReport
+    if (isReport) {
+      ju = reportOrSuite as JunitReport
+    } else if (reportOrSuite != null && (reportOrSuite as SingleSuiteReport).testsuite !== undefined) {
+      const suite = (reportOrSuite as SingleSuiteReport).testsuite
+      ju = {
+        testsuites: {
+          $: suite.$?.time !== undefined ? {time: suite.$.time} : undefined,
+          testsuite: [suite]
+        }
+      }
+    } else {
+      throw new Error(`Invalid XML at ${path}: expected <testsuites> or <testsuite> root element`)
+    }
+
     return this.getTestRunResult(path, ju)
   }
 
-  private async getJunitReport(path: string, content: string): Promise<JunitReport> {
+  private async getJunitReport(path: string, content: string): Promise<JunitReport | SingleSuiteReport> {
     try {
-      return (await parseStringPromise(content)) as JunitReport
+      return (await parseStringPromise(stripBom(content))) as JunitReport | SingleSuiteReport
     } catch (e) {
       throw new Error(`Invalid XML at ${path}\n\n${e}`)
     }
   }
 
   private getTestRunResult(path: string, junit: JunitReport): TestRunResult {
-    const suites =
-      junit.testsuites.testsuite === undefined
-        ? []
-        : junit.testsuites.testsuite.map(ts => {
-            const name = this.escapeCharacters(ts.$.name.trim())
-            const time = parseFloat(ts.$.time) * 1000
-            const sr = new TestSuiteResult(name, this.getGroups(ts), time)
-            return sr
-          })
+    const suites: TestSuiteResult[] = []
+    this.collectSuites(suites, junit.testsuites.testsuite ?? [])
 
-    const time = junit.testsuites.$ && parseFloat(junit.testsuites.$.time) * 1000
+    const rawTime = junit.testsuites.$?.time
+    const parsedTime = rawTime !== undefined ? parseFloat(rawTime) * 1000 : undefined
+    const time = parsedTime !== undefined && !isNaN(parsedTime) ? parsedTime : undefined
     return new TestRunResult(path, suites, time)
+  }
+
+  private collectSuites(results: TestSuiteResult[], testsuites: TestSuite[], parentName = ''): void {
+    for (const ts of testsuites) {
+      const ownName = this.escapeCharacters((ts.$?.name ?? '').trim())
+      const name = parentName && ownName ? `${parentName} › ${ownName}` : ownName || parentName
+      const hasNestedSuites = Array.isArray(ts.testsuite) && ts.testsuite.length > 0
+      const hasDirectTests = Array.isArray(ts.testcase) && ts.testcase.length > 0
+
+      if (hasDirectTests || !hasNestedSuites) {
+        const parsedTime = ts.$?.time !== undefined ? parseFloat(ts.$.time) * 1000 : NaN
+        const time = isNaN(parsedTime) ? undefined : parsedTime
+        results.push(new TestSuiteResult(name, this.getGroups(ts), time))
+      }
+
+      if (hasNestedSuites) {
+        this.collectSuites(results, ts.testsuite!, name)
+      }
+    }
   }
 
   private getGroups(suite: TestSuite): TestGroupResult[] {
@@ -52,11 +84,12 @@ export class JestJunitParser implements TestParser {
       return []
     }
 
-    const groups: {describe: string; tests: TestCase[]}[] = []
+    const groups: {describe: string | undefined; tests: TestCase[]}[] = []
     for (const tc of suite.testcase) {
-      let grp = groups.find(g => g.describe === tc.$.classname)
+      const className = tc.$?.classname
+      let grp = groups.find(g => g.describe === className)
       if (grp === undefined) {
-        grp = {describe: tc.$.classname, tests: []}
+        grp = {describe: className, tests: []}
         groups.push(grp)
       }
       grp.tests.push(tc)
@@ -64,9 +97,10 @@ export class JestJunitParser implements TestParser {
 
     return groups.map(grp => {
       const tests = grp.tests.map(tc => {
-        const name = tc.$.name.trim()
+        const name = (tc.$?.name ?? '').trim()
         const result = this.getTestCaseResult(tc)
-        const time = parseFloat(tc.$.time) * 1000
+        const parsedTime = tc.$?.time !== undefined ? parseFloat(tc.$.time) * 1000 : 0
+        const time = isNaN(parsedTime) ? 0 : parsedTime
         const error = this.getTestCaseError(tc)
         return new TestCaseResult(name, result, time, error)
       })
@@ -86,7 +120,8 @@ export class JestJunitParser implements TestParser {
     }
 
     const message = tc.failure ? tc.failure[0] : tc.error ? tc.error[0] : 'unknown failure'
-    const details = typeof message === 'string' ? message : (message._ ?? message.$?.message ?? '')
+    const details =
+      typeof message === 'string' ? message : (message?._ ?? message?.$?.message ?? message?.$?.type ?? '')
     let path
     let line
 

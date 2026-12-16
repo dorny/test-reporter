@@ -61372,7 +61372,23 @@ class JavaJunitParser {
     }
 }
 
+;// CONCATENATED MODULE: ./node_modules/strip-bom/index.js
+function stripBom(string) {
+	if (typeof string !== 'string') {
+		throw new TypeError(`Expected a string, got ${typeof string}`);
+	}
+
+	// Catches EFBBBF (UTF-8 BOM) because the buffer-to-string
+	// conversion translates it to FEFF (UTF-16 BOM).
+	if (string.charCodeAt(0) === 0xFEFF) {
+		return string.slice(1);
+	}
+
+	return string;
+}
+
 ;// CONCATENATED MODULE: ./lib/parsers/jest-junit/jest-junit-parser.js
+
 
 
 
@@ -61384,28 +61400,57 @@ class JestJunitParser {
         this.options = options;
     }
     async parse(path, content) {
-        const ju = await this.getJunitReport(path, content);
+        const reportOrSuite = await this.getJunitReport(path, content);
+        const isReport = reportOrSuite != null && reportOrSuite.testsuites !== undefined;
+        let ju;
+        if (isReport) {
+            ju = reportOrSuite;
+        }
+        else if (reportOrSuite != null && reportOrSuite.testsuite !== undefined) {
+            const suite = reportOrSuite.testsuite;
+            ju = {
+                testsuites: {
+                    $: suite.$?.time !== undefined ? { time: suite.$.time } : undefined,
+                    testsuite: [suite]
+                }
+            };
+        }
+        else {
+            throw new Error(`Invalid XML at ${path}: expected <testsuites> or <testsuite> root element`);
+        }
         return this.getTestRunResult(path, ju);
     }
     async getJunitReport(path, content) {
         try {
-            return (await (0,xml2js.parseStringPromise)(content));
+            return (await (0,xml2js.parseStringPromise)(stripBom(content)));
         }
         catch (e) {
             throw new Error(`Invalid XML at ${path}\n\n${e}`);
         }
     }
     getTestRunResult(path, junit) {
-        const suites = junit.testsuites.testsuite === undefined
-            ? []
-            : junit.testsuites.testsuite.map(ts => {
-                const name = this.escapeCharacters(ts.$.name.trim());
-                const time = parseFloat(ts.$.time) * 1000;
-                const sr = new TestSuiteResult(name, this.getGroups(ts), time);
-                return sr;
-            });
-        const time = junit.testsuites.$ && parseFloat(junit.testsuites.$.time) * 1000;
+        const suites = [];
+        this.collectSuites(suites, junit.testsuites.testsuite ?? []);
+        const rawTime = junit.testsuites.$?.time;
+        const parsedTime = rawTime !== undefined ? parseFloat(rawTime) * 1000 : undefined;
+        const time = parsedTime !== undefined && !isNaN(parsedTime) ? parsedTime : undefined;
         return new TestRunResult(path, suites, time);
+    }
+    collectSuites(results, testsuites, parentName = '') {
+        for (const ts of testsuites) {
+            const ownName = this.escapeCharacters((ts.$?.name ?? '').trim());
+            const name = parentName && ownName ? `${parentName} › ${ownName}` : ownName || parentName;
+            const hasNestedSuites = Array.isArray(ts.testsuite) && ts.testsuite.length > 0;
+            const hasDirectTests = Array.isArray(ts.testcase) && ts.testcase.length > 0;
+            if (hasDirectTests || !hasNestedSuites) {
+                const parsedTime = ts.$?.time !== undefined ? parseFloat(ts.$.time) * 1000 : NaN;
+                const time = isNaN(parsedTime) ? undefined : parsedTime;
+                results.push(new TestSuiteResult(name, this.getGroups(ts), time));
+            }
+            if (hasNestedSuites) {
+                this.collectSuites(results, ts.testsuite, name);
+            }
+        }
     }
     getGroups(suite) {
         if (!suite.testcase) {
@@ -61413,18 +61458,20 @@ class JestJunitParser {
         }
         const groups = [];
         for (const tc of suite.testcase) {
-            let grp = groups.find(g => g.describe === tc.$.classname);
+            const className = tc.$?.classname;
+            let grp = groups.find(g => g.describe === className);
             if (grp === undefined) {
-                grp = { describe: tc.$.classname, tests: [] };
+                grp = { describe: className, tests: [] };
                 groups.push(grp);
             }
             grp.tests.push(tc);
         }
         return groups.map(grp => {
             const tests = grp.tests.map(tc => {
-                const name = tc.$.name.trim();
+                const name = (tc.$?.name ?? '').trim();
                 const result = this.getTestCaseResult(tc);
-                const time = parseFloat(tc.$.time) * 1000;
+                const parsedTime = tc.$?.time !== undefined ? parseFloat(tc.$.time) * 1000 : 0;
+                const time = isNaN(parsedTime) ? 0 : parsedTime;
                 const error = this.getTestCaseError(tc);
                 return new TestCaseResult(name, result, time, error);
             });
@@ -61443,7 +61490,7 @@ class JestJunitParser {
             return undefined;
         }
         const message = tc.failure ? tc.failure[0] : tc.error ? tc.error[0] : 'unknown failure';
-        const details = typeof message === 'string' ? message : (message._ ?? message.$?.message ?? '');
+        const details = typeof message === 'string' ? message : (message?._ ?? message?.$?.message ?? message?.$?.type ?? '');
         let path;
         let line;
         const src = getExceptionSource(details, this.options.trackedFiles, file => this.getRelativePath(file));
