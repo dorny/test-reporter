@@ -28,6 +28,7 @@ import {RspecJsonParser} from './parsers/rspec-json/rspec-json-parser.js'
 import {SwiftXunitParser} from './parsers/swift-xunit/swift-xunit-parser.js'
 import {NetteTesterJunitParser} from './parsers/tester-junit/tester-junit-parser.js'
 import {normalizeDirPath, normalizeFilePath} from './utils/path-utils.js'
+import {getRepositoryRoot} from './utils/git.js'
 import {getCheckRunContext} from './utils/github-utils.js'
 import {retryOnNotFound} from './utils/retry-utils.js'
 import {appendSummary} from './utils/summary-utils.js'
@@ -97,6 +98,7 @@ class TestReporter {
   }
 
   async run(): Promise<void> {
+    const initialCwd = process.cwd()
     if (this.workDirInput) {
       core.info(`Changing directory to '${this.workDirInput}'`)
       process.chdir(this.workDirInput)
@@ -109,6 +111,9 @@ class TestReporter {
     const pathsList = this.path.split(',')
     const pattern = this.pathReplaceBackslashes ? pathsList.map(normalizeFilePath) : pathsList
 
+    const parseErrors = this.maxAnnotations > 0
+    const repoRoot = !this.artifact && parseErrors ? await getRepositoryRoot() : undefined
+
     const inputProvider = this.artifact
       ? new ArtifactProvider(
           this.octokit,
@@ -119,11 +124,10 @@ class TestReporter {
           this.context.runId,
           this.token
         )
-      : new LocalFileProvider(this.name, pattern)
+      : new LocalFileProvider(this.name, pattern, repoRoot)
 
-    const parseErrors = this.maxAnnotations > 0
     const trackedFiles = parseErrors ? await inputProvider.listTrackedFiles() : []
-    const workDir = this.artifact ? undefined : normalizeDirPath(process.cwd(), true)
+    const workDir = this.artifact ? undefined : normalizeDirPath(repoRoot ?? initialCwd, true)
 
     if (parseErrors) core.info(`Found ${trackedFiles.length} files tracked by GitHub`)
 

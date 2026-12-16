@@ -59798,11 +59798,21 @@ var out = __nccwpck_require__(5648);
 ;// CONCATENATED MODULE: ./lib/utils/git.js
 
 
-async function git_listFiles() {
+async function getRepositoryRoot() {
+    try {
+        const output = (await getExecOutput('git', ['rev-parse', '--show-toplevel'], { silent: true })).stdout.trim();
+        return output || undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+async function git_listFiles(repoRoot) {
     startGroup('Listing all files tracked by git');
     let output = '';
     try {
-        output = (await getExecOutput('git', ['ls-files', '-z'])).stdout;
+        const args = repoRoot ? ['-C', repoRoot, 'ls-files', '-z'] : ['ls-files', '-z', '--full-name'];
+        output = (await getExecOutput('git', args)).stdout;
     }
     finally {
         fixStdOutNullTermination();
@@ -59825,9 +59835,11 @@ function fixStdOutNullTermination() {
 class LocalFileProvider {
     name;
     pattern;
-    constructor(name, pattern) {
+    repoRoot;
+    constructor(name, pattern, repoRoot) {
         this.name = name;
         this.pattern = pattern;
+        this.repoRoot = repoRoot;
     }
     async load() {
         const result = [];
@@ -59842,7 +59854,7 @@ class LocalFileProvider {
         return { [this.name]: result };
     }
     async listTrackedFiles() {
-        return git_listFiles();
+        return git_listFiles(this.repoRoot);
     }
 }
 
@@ -62583,6 +62595,7 @@ const sanitizeJSONContentString = (fileContentRaw) => {
 
 
 
+
 async function main() {
     try {
         const testReporter = new TestReporter();
@@ -62642,6 +62655,7 @@ class TestReporter {
         }
     }
     async run() {
+        const initialCwd = process.cwd();
         if (this.workDirInput) {
             info(`Changing directory to '${this.workDirInput}'`);
             process.chdir(this.workDirInput);
@@ -62651,12 +62665,13 @@ class TestReporter {
         // fast-glob (micromatch) always interprets backslashes as escape characters instead of directory separators
         const pathsList = this.path.split(',');
         const pattern = this.pathReplaceBackslashes ? pathsList.map(normalizeFilePath) : pathsList;
+        const parseErrors = this.maxAnnotations > 0;
+        const repoRoot = !this.artifact && parseErrors ? await getRepositoryRoot() : undefined;
         const inputProvider = this.artifact
             ? new ArtifactProvider(this.octokit, this.artifact, this.name, pattern, this.context.sha, this.context.runId, this.token)
-            : new LocalFileProvider(this.name, pattern);
-        const parseErrors = this.maxAnnotations > 0;
+            : new LocalFileProvider(this.name, pattern, repoRoot);
         const trackedFiles = parseErrors ? await inputProvider.listTrackedFiles() : [];
-        const workDir = this.artifact ? undefined : normalizeDirPath(process.cwd(), true);
+        const workDir = this.artifact ? undefined : normalizeDirPath(repoRoot ?? initialCwd, true);
         if (parseErrors)
             info(`Found ${trackedFiles.length} files tracked by GitHub`);
         const options = {
