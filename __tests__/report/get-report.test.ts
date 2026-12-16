@@ -466,9 +466,19 @@ describe('getReport', () => {
       const fenceCount = report.split('\n').filter(line => line === '```').length
       expect(fenceCount % 2).toBe(0)
 
-      // Open <details> must be closed with </details>
+      // Open <details> must be closed with </details> followed by a blank line before the bold trim notice
       expect(report).toContain('<details><summary>Expand for details</summary>')
-      expect(report).toContain('</details>')
+      expect(report).toContain('</details>\n\n**Report exceeded GitHub limit')
+    })
+
+    it('never splits a Markdown table mid-row when trimming', () => {
+      const tableBlock = ['|Col1|Col2|', '|:--|:--|', '|row1|val1|', '|row2|val2|'].join('\n')
+      const lines = ['# Header', tableBlock, 'x'.repeat(MAX_REPORT_LENGTH)]
+      const options: ReportOptions = {...DEFAULT_OPTIONS, useActionsSummary: false}
+
+      const trimmed = trimReport(lines, options)
+      expect(trimmed).toContain('|row1|val1|\n|row2|val2|')
+      expect(getByteLength(trimmed)).toBeLessThanOrEqual(MAX_REPORT_LENGTH)
     })
 
     it('returns empty string when reservedBytes leaves no room for even the trim notice', () => {

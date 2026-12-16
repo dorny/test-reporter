@@ -101,7 +101,8 @@ export function trimReport(lines: string[], options: ReportOptions = DEFAULT_OPT
       suffixBytes += 1 + getByteLength(closingBlock)
     }
     if (nextDetailsOpen) {
-      suffixBytes += 1 + getByteLength(closingDetails)
+      // Reserve space for `</details>` plus a blank line so following Markdown renders outside the HTML block
+      suffixBytes += 2 + getByteLength(closingDetails)
     }
 
     if (nextBodyBytes + suffixBytes > maxAllowedBytes) {
@@ -119,6 +120,7 @@ export function trimReport(lines: string[], options: ReportOptions = DEFAULT_OPT
   }
   if (detailsOpen) {
     reportLines.push(closingDetails)
+    reportLines.push('')
   }
   reportLines.push(errorMsg)
   return reportLines.join('\n')
