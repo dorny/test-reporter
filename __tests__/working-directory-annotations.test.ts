@@ -158,4 +158,33 @@ describe('working-directory annotation paths (#555)', () => {
     expect(annotations[0].path).toBe(relTestFile)
     expect(annotations[0].start_line).toBe(8)
   })
+
+  it('links annotations to shared files outside working-directory in the same repository', async () => {
+    const sharedFile = 'src/Shared/ValidationHelper.cs'
+    const absSharedFile = path.join(repoDir, sharedFile)
+    const workSubDir = path.join(repoDir, 'src/Applications/Configurations')
+
+    fs.mkdirSync(path.dirname(absSharedFile), {recursive: true})
+    fs.mkdirSync(workSubDir, {recursive: true})
+    fs.writeFileSync(absSharedFile, '// shared helper\n')
+    execFileSync('git', ['add', sharedFile], {cwd: repoDir, stdio: 'ignore'})
+
+    process.chdir(workSubDir)
+    const repoRoot = await getRepositoryRoot()
+    const provider = new LocalFileProvider('Report', ['**/*.trx'], repoRoot)
+    const trackedFiles = await provider.listTrackedFiles()
+    expect(trackedFiles).toContain(sharedFile)
+
+    const parser = new DotnetTrxParser({
+      parseErrors: true,
+      workDir: normalizeDirPath(repoRoot!, true),
+      trackedFiles
+    })
+    const result = await parser.parse('TestResults/shared.trx', buildTrx(absSharedFile, 55))
+    const annotations = getAnnotations([result], 10)
+
+    expect(annotations).toHaveLength(1)
+    expect(annotations[0].path).toBe(sharedFile)
+    expect(annotations[0].start_line).toBe(55)
+  })
 })
