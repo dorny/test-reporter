@@ -28,6 +28,50 @@ describe('java-junit tests', () => {
     expect(result.result).toBe('success')
   })
 
+  it('produces empty test run result for zero-byte XML content', async () => {
+    const parser = new JavaJunitParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse('empty.xml', '')
+    expect(result.tests).toBe(0)
+    expect(result.suites).toEqual([])
+    expect(result.result).toBe('success')
+  })
+
+  it('produces empty test run result for whitespace-only XML content', async () => {
+    const parser = new JavaJunitParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse('whitespace.xml', '   \n\t  \r\n ')
+    expect(result.tests).toBe(0)
+    expect(result.suites).toEqual([])
+    expect(result.result).toBe('success')
+  })
+
+  it('produces empty test run result for self-closing root elements', async () => {
+    const parser = new JavaJunitParser({parseErrors: true, trackedFiles: []})
+
+    const emptyTestSuites = await parser.parse('empty-testsuites.xml', '<testsuites/>')
+    expect(emptyTestSuites.tests).toBe(0)
+    expect(emptyTestSuites.suites).toEqual([])
+    expect(emptyTestSuites.result).toBe('success')
+
+    const emptyTestSuite = await parser.parse('empty-testsuite.xml', '<testsuite/>')
+    expect(emptyTestSuite.tests).toBe(0)
+    expect(emptyTestSuite.suites).toEqual([])
+    expect(emptyTestSuite.result).toBe('success')
+  })
+
+  it('throws an error for malformed XML content', async () => {
+    const parser = new JavaJunitParser({parseErrors: true, trackedFiles: []})
+    await expect(parser.parse('malformed.xml', '<testsuites><testsuite>')).rejects.toThrow(
+      /Invalid XML at malformed\.xml/
+    )
+  })
+
+  it('throws an error for XML with unexpected root element', async () => {
+    const parser = new JavaJunitParser({parseErrors: true, trackedFiles: []})
+    await expect(parser.parse('unexpected.xml', '<other><item/></other>')).rejects.toThrow(
+      /Invalid XML at unexpected\.xml/
+    )
+  })
+
   it('report from bun:test with describe block (test cases inside nested testsuite elements)', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'java-junit-nested-testsuites.xml')
     const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))

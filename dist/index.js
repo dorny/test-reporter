@@ -51743,8 +51743,30 @@ module.exports.promise = queueAsPromised
 /******/ /* webpack/runtime/asset-relocator-loader */
 /******/ if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = decodeURIComponent(new URL('.', import.meta.url).pathname).slice(import.meta.url.match(/^file:\/\/\/\w:/) ? 1 : 0, -1) + "/";
 /******/ 
+/******/ /* webpack/runtime/define property getters */
+/******/ (() => {
+/******/ 	// define getter functions for harmony exports
+/******/ 	__nccwpck_require__.d = (exports, definition) => {
+/******/ 		for(var key in definition) {
+/******/ 			if(__nccwpck_require__.o(definition, key) && !__nccwpck_require__.o(exports, key)) {
+/******/ 				Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
+/******/ 			}
+/******/ 		}
+/******/ 	};
+/******/ })();
+/******/ 
+/******/ /* webpack/runtime/hasOwnProperty shorthand */
+/******/ (() => {
+/******/ 	__nccwpck_require__.o = (obj, prop) => (Object.prototype.hasOwnProperty.call(obj, prop))
+/******/ })();
+/******/ 
 /************************************************************************/
 var __webpack_exports__ = {};
+
+// EXPORTS
+__nccwpck_require__.d(__webpack_exports__, {
+  I: () => (/* binding */ TestReporter)
+});
 
 // EXTERNAL MODULE: external "os"
 var external_os_ = __nccwpck_require__(857);
@@ -61197,7 +61219,13 @@ class JavaJunitParser {
         }
     }
     async parse(filePath, content) {
+        if (content.trim().length === 0) {
+            return new TestRunResult(filePath, []);
+        }
         const reportOrSuite = await this.getJunitReport(filePath, content);
+        if (!reportOrSuite || typeof reportOrSuite !== 'object') {
+            return new TestRunResult(filePath, []);
+        }
         const isReport = reportOrSuite.testsuites !== undefined;
         // XML might contain:
         // - multiple suites under <testsuites> root node
@@ -61209,9 +61237,15 @@ class JavaJunitParser {
         else {
             // Make it behave the same way as if suite was inside <testsuites> root node
             const suite = reportOrSuite.testsuite;
+            if (suite === undefined) {
+                throw new Error(`Invalid XML at ${filePath}: expected <testsuites> or <testsuite> root element`);
+            }
+            if (typeof suite !== 'object' || suite === null) {
+                return new TestRunResult(filePath, []);
+            }
             ju = {
                 testsuites: {
-                    $: { time: suite.$.time },
+                    $: { time: suite.$?.time ?? '' },
                     testsuite: [suite]
                 }
             };
@@ -61227,6 +61261,9 @@ class JavaJunitParser {
         }
     }
     getTestRunResult(filePath, junit) {
+        if (!junit.testsuites || typeof junit.testsuites !== 'object') {
+            return new TestRunResult(filePath, []);
+        }
         const suites = [];
         this.collectSuites(suites, junit.testsuites.testsuite ?? []);
         const seconds = parseFloat(junit.testsuites.$?.time);
@@ -61384,7 +61421,13 @@ class JestJunitParser {
         this.options = options;
     }
     async parse(path, content) {
+        if (content.trim().length === 0) {
+            return new TestRunResult(path, []);
+        }
         const ju = await this.getJunitReport(path, content);
+        if (!ju || typeof ju !== 'object') {
+            return new TestRunResult(path, []);
+        }
         return this.getTestRunResult(path, ju);
     }
     async getJunitReport(path, content) {
@@ -61396,6 +61439,12 @@ class JestJunitParser {
         }
     }
     getTestRunResult(path, junit) {
+        if (junit.testsuites === undefined) {
+            throw new Error(`Invalid XML at ${path}: expected <testsuites> root element`);
+        }
+        if (!junit.testsuites || typeof junit.testsuites !== 'object') {
+            return new TestRunResult(path, []);
+        }
         const suites = junit.testsuites.testsuite === undefined
             ? []
             : junit.testsuites.testsuite.map(ts => {
@@ -61584,7 +61633,13 @@ class PhpunitJunitParser {
         this.trackedFiles = new Set(this.trackedFilesList);
     }
     async parse(filePath, content) {
+        if (content.trim().length === 0) {
+            return new TestRunResult(filePath, []);
+        }
         const reportOrSuite = await this.getPhpunitReport(filePath, content);
+        if (!reportOrSuite || typeof reportOrSuite !== 'object') {
+            return new TestRunResult(filePath, []);
+        }
         const isReport = reportOrSuite.testsuites !== undefined;
         // XML might contain:
         // - multiple suites under <testsuites> root node
@@ -61596,9 +61651,15 @@ class PhpunitJunitParser {
         else {
             // Make it behave the same way as if suite was inside <testsuites> root node
             const suite = reportOrSuite.testsuite;
+            if (suite === undefined) {
+                throw new Error(`Invalid XML at ${filePath}: expected <testsuites> or <testsuite> root element`);
+            }
+            if (typeof suite !== 'object' || suite === null) {
+                return new TestRunResult(filePath, []);
+            }
             report = {
                 testsuites: {
-                    $: { time: suite.$.time },
+                    $: { time: suite.$?.time ?? '' },
                     testsuite: [suite]
                 }
             };
@@ -61614,6 +61675,9 @@ class PhpunitJunitParser {
         }
     }
     getTestRunResult(filePath, report) {
+        if (!report.testsuites || typeof report.testsuites !== 'object') {
+            return new TestRunResult(filePath, []);
+        }
         const suites = [];
         this.collectSuites(suites, report.testsuites.testsuite ?? []);
         const seconds = parseFloat(report.testsuites.$?.time ?? '');
@@ -61944,7 +62008,13 @@ class NetteTesterJunitParser {
         this.trackedFiles = new Set(this.trackedFilesList);
     }
     async parse(filePath, content) {
+        if (content.trim().length === 0) {
+            return new TestRunResult(filePath, []);
+        }
         const reportOrSuite = await this.getNetteTesterReport(filePath, content);
+        if (!reportOrSuite || typeof reportOrSuite !== 'object') {
+            return new TestRunResult(filePath, []);
+        }
         const isReport = reportOrSuite.testsuites !== undefined;
         // XML might contain:
         // - multiple suites under <testsuites> root node
@@ -61956,9 +62026,15 @@ class NetteTesterJunitParser {
         else {
             // Make it behave the same way as if suite was inside <testsuites> root node
             const suite = reportOrSuite.testsuite;
+            if (suite === undefined) {
+                throw new Error(`Invalid XML at ${filePath}: expected <testsuites> or <testsuite> root element`);
+            }
+            if (typeof suite !== 'object' || suite === null) {
+                return new TestRunResult(filePath, []);
+            }
             report = {
                 testsuites: {
-                    $: { time: suite.$.time },
+                    $: { time: suite.$?.time ?? '' },
                     testsuite: [suite]
                 }
             };
@@ -61974,6 +62050,9 @@ class NetteTesterJunitParser {
         }
     }
     getTestRunResult(filePath, report) {
+        if (!report.testsuites || typeof report.testsuites !== 'object') {
+            return new TestRunResult(filePath, []);
+        }
         const suites = report.testsuites.testsuite === undefined
             ? []
             : report.testsuites.testsuite.map((ts, index) => {
@@ -62707,6 +62786,10 @@ class TestReporter {
         info(`Processing test results for check run ${name}`);
         const results = [];
         for (const { file, content } of files) {
+            if (content.trim().length === 0) {
+                warning(`Skipping empty test report file ${file}`);
+                continue;
+            }
             try {
                 const tr = await parser.parse(file, content);
                 results.push(tr);
@@ -62715,6 +62798,9 @@ class TestReporter {
                 core_error(`Processing test results from ${file} failed`);
                 throw error;
             }
+        }
+        if (results.length === 0) {
+            return [];
         }
         const { listSuites, listTests, slugPrefix, listFiles, onlySummary, useActionsSummary, badgeTitle, reportTitle, collapsed } = this;
         const passed = results.reduce((sum, tr) => sum + tr.passed, 0);
@@ -62837,5 +62923,9 @@ class TestReporter {
         }
     }
 }
-main();
+if (process.env.JEST_WORKER_ID === undefined) {
+    main();
+}
 
+var __webpack_exports__TestReporter = __webpack_exports__.I;
+export { __webpack_exports__TestReporter as TestReporter };

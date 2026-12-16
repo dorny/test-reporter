@@ -20,7 +20,15 @@ export class JestJunitParser implements TestParser {
   constructor(readonly options: ParseOptions) {}
 
   async parse(path: string, content: string): Promise<TestRunResult> {
+    if (content.trim().length === 0) {
+      return new TestRunResult(path, [])
+    }
+
     const ju = await this.getJunitReport(path, content)
+    if (!ju || typeof ju !== 'object') {
+      return new TestRunResult(path, [])
+    }
+
     return this.getTestRunResult(path, ju)
   }
 
@@ -33,6 +41,13 @@ export class JestJunitParser implements TestParser {
   }
 
   private getTestRunResult(path: string, junit: JunitReport): TestRunResult {
+    if (junit.testsuites === undefined) {
+      throw new Error(`Invalid XML at ${path}: expected <testsuites> root element`)
+    }
+    if (!junit.testsuites || typeof junit.testsuites !== 'object') {
+      return new TestRunResult(path, [])
+    }
+
     const suites =
       junit.testsuites.testsuite === undefined
         ? []
