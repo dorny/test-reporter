@@ -260,6 +260,18 @@ To get test results in TRX format you can execute your tests with CLI arguments:
 
 `dotnet test --logger "trx;LogFileName=test-results.trx"`
 
+Then point the action `path` input at the generated `.trx` files (forward slashes work across all platforms, and Windows backslashes are normalized automatically on Windows runners):
+
+```yaml
+- name: Test Report
+  uses: dorny/test-reporter@v3
+  if: ${{ !cancelled() }}
+  with:
+    name: .NET Tests
+    path: '**/TestResults/*.trx'
+    reporter: dotnet-trx
+```
+
 Or you can configure TRX test output in `*.csproj` or `Directory.Build.props`:
 ```xml
 <PropertyGroup>

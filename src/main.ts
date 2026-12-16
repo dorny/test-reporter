@@ -27,7 +27,7 @@ import {PythonXunitParser} from './parsers/python-xunit/python-xunit-parser.js'
 import {RspecJsonParser} from './parsers/rspec-json/rspec-json-parser.js'
 import {SwiftXunitParser} from './parsers/swift-xunit/swift-xunit-parser.js'
 import {NetteTesterJunitParser} from './parsers/tester-junit/tester-junit-parser.js'
-import {normalizeDirPath, normalizeFilePath} from './utils/path-utils.js'
+import {normalizeDirPath, normalizeGlobPattern} from './utils/path-utils.js'
 import {getCheckRunContext} from './utils/github-utils.js'
 import {retryOnNotFound} from './utils/retry-utils.js'
 import {appendSummary} from './utils/summary-utils.js'
@@ -104,10 +104,13 @@ class TestReporter {
 
     core.info(`Check runs will be created with SHA=${this.context.sha}`)
 
-    // Split path pattern by ',' and optionally convert all backslashes to forward slashes
-    // fast-glob (micromatch) always interprets backslashes as escape characters instead of directory separators
-    const pathsList = this.path.split(',')
-    const pattern = this.pathReplaceBackslashes ? pathsList.map(normalizeFilePath) : pathsList
+    // Split path pattern by ',', trim whitespace, and convert Windows backslashes to forward slashes
+    // fast-glob (micromatch) interprets backslashes as escape characters instead of directory separators
+    const pathsList = this.path
+      .split(',')
+      .map(p => p.trim())
+      .filter(p => p.length > 0)
+    const pattern = pathsList.map(p => normalizeGlobPattern(p, this.pathReplaceBackslashes))
 
     const inputProvider = this.artifact
       ? new ArtifactProvider(
@@ -119,7 +122,7 @@ class TestReporter {
           this.context.runId,
           this.token
         )
-      : new LocalFileProvider(this.name, pattern)
+      : new LocalFileProvider(this.name, pattern, this.pathReplaceBackslashes)
 
     const parseErrors = this.maxAnnotations > 0
     const trackedFiles = parseErrors ? await inputProvider.listTrackedFiles() : []
