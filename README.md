@@ -202,6 +202,12 @@ jobs:
     # Set this action as failed if no test results were found
     fail-on-empty: 'true'
 
+    # Force the test report and check run status to failed even if all parsed test cases passed
+    force-fail: 'false'
+
+    # Optional Markdown/text explanation displayed at the top of the report when force-fail is enabled
+    force-fail-description: ''
+
     # Controls whether test report details are collapsed or expanded.
     # Supported options:
     #   auto: Collapse only if all tests pass (default behavior)

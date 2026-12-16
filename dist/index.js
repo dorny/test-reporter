@@ -51743,8 +51743,30 @@ module.exports.promise = queueAsPromised
 /******/ /* webpack/runtime/asset-relocator-loader */
 /******/ if (typeof __nccwpck_require__ !== 'undefined') __nccwpck_require__.ab = decodeURIComponent(new URL('.', import.meta.url).pathname).slice(import.meta.url.match(/^file:\/\/\/\w:/) ? 1 : 0, -1) + "/";
 /******/ 
+/******/ /* webpack/runtime/define property getters */
+/******/ (() => {
+/******/ 	// define getter functions for harmony exports
+/******/ 	__nccwpck_require__.d = (exports, definition) => {
+/******/ 		for(var key in definition) {
+/******/ 			if(__nccwpck_require__.o(definition, key) && !__nccwpck_require__.o(exports, key)) {
+/******/ 				Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
+/******/ 			}
+/******/ 		}
+/******/ 	};
+/******/ })();
+/******/ 
+/******/ /* webpack/runtime/hasOwnProperty shorthand */
+/******/ (() => {
+/******/ 	__nccwpck_require__.o = (obj, prop) => (Object.prototype.hasOwnProperty.call(obj, prop))
+/******/ })();
+/******/ 
 /************************************************************************/
 var __webpack_exports__ = {};
+
+// EXPORTS
+__nccwpck_require__.d(__webpack_exports__, {
+  I: () => (/* binding */ TestReporter)
+});
 
 // EXTERNAL MODULE: external "os"
 var external_os_ = __nccwpck_require__(857);
@@ -60082,7 +60104,9 @@ const DEFAULT_OPTIONS = {
     useActionsSummary: true,
     badgeTitle: 'tests',
     reportTitle: '',
-    collapsed: 'auto'
+    collapsed: 'auto',
+    forceFail: false,
+    forceFailDescription: ''
 };
 function getReport(results, options = DEFAULT_OPTIONS, shortSummary = '') {
     applySort(results);
@@ -60153,6 +60177,10 @@ function renderReport(results, options, shortSummary) {
     }
     const badge = getReportBadge(results, options);
     sections.push(badge);
+    if (options.forceFail) {
+        const description = options.forceFailDescription?.trim();
+        sections.push(description ? `${Icon.fail} ${description}` : `${Icon.fail} Test run marked as failed (force-fail enabled)`);
+    }
     const runs = getTestRunsReport(results, options);
     sections.push(...runs);
     return sections;
@@ -60176,13 +60204,13 @@ function getBadge(passed, failed, skipped, options) {
     }
     const message = text.length > 0 ? text.join(', ') : 'none';
     let color = 'success';
-    if (failed > 0) {
+    if (failed > 0 || options.forceFail) {
         color = 'critical';
     }
     else if (passed === 0 && failed === 0) {
         color = 'yellow';
     }
-    const hint = failed > 0 ? 'Tests failed' : 'Tests passed successfully';
+    const hint = failed > 0 || options.forceFail ? 'Tests failed' : 'Tests passed successfully';
     const encodedBadgeTitle = encodeImgShieldsURIComponent(options.badgeTitle);
     const encodedMessage = encodeImgShieldsURIComponent(message);
     const encodedColor = encodeImgShieldsURIComponent(color);
@@ -60193,7 +60221,7 @@ function getTestRunsReport(testRuns, options) {
     const sections = [];
     const totalFailed = testRuns.reduce((sum, tr) => sum + tr.failed, 0);
     // Determine if report should be collapsed based on collapsed option
-    const shouldCollapse = options.collapsed === 'always' || (options.collapsed === 'auto' && totalFailed === 0);
+    const shouldCollapse = options.collapsed === 'always' || (options.collapsed === 'auto' && totalFailed === 0 && !options.forceFail);
     if (shouldCollapse) {
         sections.push(`<details><summary>Expand for details</summary>`);
         sections.push(` `);
@@ -62607,6 +62635,8 @@ class TestReporter {
     maxAnnotations = parseInt(getInput('max-annotations', { required: true }));
     failOnError = getInput('fail-on-error', { required: true }) === 'true';
     failOnEmpty = getInput('fail-on-empty', { required: true }) === 'true';
+    forceFail = getInput('force-fail', { required: false }) === 'true';
+    forceFailDescription = getInput('force-fail-description', { required: false });
     workDirInput = getInput('working-directory', { required: false });
     onlySummary = getInput('only-summary', { required: false }) === 'true';
     useActionsSummary = getInput('use-actions-summary', { required: false }) === 'true';
@@ -62678,7 +62708,8 @@ class TestReporter {
                 endGroup();
             }
         }
-        const isFailed = results.some(tr => tr.result === 'failed');
+        const hasFailedTests = results.some(tr => tr.result === 'failed');
+        const isFailed = this.forceFail || hasFailedTests;
         const conclusion = isFailed ? 'failure' : 'success';
         const passed = results.reduce((sum, tr) => sum + tr.passed, 0);
         const failed = results.reduce((sum, tr) => sum + tr.failed, 0);
@@ -62691,7 +62722,12 @@ class TestReporter {
         setOutput('time', time);
         setOutput('slug_prefix', this.slugPrefix);
         if (this.failOnError && isFailed) {
-            setFailed(`Failed test were found and 'fail-on-error' option is set to ${this.failOnError}`);
+            if (this.forceFail && !hasFailedTests) {
+                setFailed(this.forceFailDescription.trim() || `Test run was forced to fail ('force-fail' option is set to true)`);
+            }
+            else {
+                setFailed(`Failed test were found and 'fail-on-error' option is set to ${this.failOnError}`);
+            }
             return;
         }
         if (results.length === 0 && this.failOnEmpty) {
@@ -62716,7 +62752,7 @@ class TestReporter {
                 throw error;
             }
         }
-        const { listSuites, listTests, slugPrefix, listFiles, onlySummary, useActionsSummary, badgeTitle, reportTitle, collapsed } = this;
+        const { listSuites, listTests, slugPrefix, listFiles, onlySummary, useActionsSummary, badgeTitle, reportTitle, collapsed, forceFail, forceFailDescription } = this;
         const passed = results.reduce((sum, tr) => sum + tr.passed, 0);
         const failed = results.reduce((sum, tr) => sum + tr.failed, 0);
         const skipped = results.reduce((sum, tr) => sum + tr.skipped, 0);
@@ -62734,7 +62770,9 @@ class TestReporter {
                 useActionsSummary,
                 badgeTitle,
                 reportTitle,
-                collapsed
+                collapsed,
+                forceFail,
+                forceFailDescription
             }, shortSummary);
             info('Summary content:');
             info(summary);
@@ -62767,12 +62805,14 @@ class TestReporter {
                 useActionsSummary,
                 badgeTitle,
                 reportTitle,
-                collapsed
+                collapsed,
+                forceFail,
+                forceFailDescription
             });
             info('Creating annotations');
             const annotations = getAnnotations(results, this.maxAnnotations);
             this.writeSummaryFile(summary);
-            const isFailed = this.failOnError && results.some(tr => tr.result === 'failed');
+            const isFailed = this.forceFail || (this.failOnError && results.some(tr => tr.result === 'failed'));
             const conclusion = isFailed ? 'failure' : 'success';
             info(`Updating check run conclusion (${conclusion}) and output`);
             // The check run was just created, so a 404 here means GitHub has not caught up yet (#866).
@@ -62837,5 +62877,9 @@ class TestReporter {
         }
     }
 }
-main();
+if (process.env.JEST_WORKER_ID === undefined) {
+    main();
+}
 
+var __webpack_exports__TestReporter = __webpack_exports__.I;
+export { __webpack_exports__TestReporter as TestReporter };
