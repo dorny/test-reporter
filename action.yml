@@ -77,6 +77,14 @@ inputs:
     description: Set this action as failed if no test results were found
     required: true
     default: 'true'
+  force-fail:
+    description: Force the test report and check run status to failed even if all parsed test cases passed
+    required: false
+    default: 'false'
+  force-fail-description:
+    description: Optional Markdown/text explanation displayed at the top of the report when force-fail is enabled
+    required: false
+    default: ''
   working-directory:
     description: Relative path under $GITHUB_WORKSPACE where the repository was checked out
     required: false
