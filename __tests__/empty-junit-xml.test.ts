@@ -228,6 +228,25 @@ describe('empty and malformed JUnit XML handling (#620)', () => {
     }
   })
 
+  it('throws when a malformed XML file is mixed with a valid XML file', async () => {
+    fs.writeFileSync(path.join(tempDir, 'a-valid.xml'), VALID_PASSING_XML)
+    fs.writeFileSync(path.join(tempDir, 'b-malformed.xml'), '<testsuites><unclosed>')
+
+    configureInputs({
+      path: path.join(tempDir, '*.xml'),
+      'fail-on-empty': 'false',
+      'fail-on-error': 'false'
+    })
+    const origWrite = process.stdout.write.bind(process.stdout)
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    try {
+      const reporter = new TestReporter()
+      await expect(reporter.run()).rejects.toThrow(/Invalid XML/)
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+
   it('handles missing XML files respecting fail-on-empty', async () => {
     const missingPattern = path.join(tempDir, 'does-not-exist-*.xml')
 
