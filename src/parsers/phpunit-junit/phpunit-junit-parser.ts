@@ -24,7 +24,15 @@ export class PhpunitJunitParser implements TestParser {
   }
 
   async parse(filePath: string, content: string): Promise<TestRunResult> {
+    if (content.trim().length === 0) {
+      return new TestRunResult(filePath, [])
+    }
+
     const reportOrSuite = await this.getPhpunitReport(filePath, content)
+    if (!reportOrSuite || typeof reportOrSuite !== 'object') {
+      return new TestRunResult(filePath, [])
+    }
+
     const isReport = (reportOrSuite as PhpunitReport).testsuites !== undefined
 
     // XML might contain:
@@ -36,9 +44,15 @@ export class PhpunitJunitParser implements TestParser {
     } else {
       // Make it behave the same way as if suite was inside <testsuites> root node
       const suite = (reportOrSuite as SingleSuiteReport).testsuite
+      if (suite === undefined) {
+        throw new Error(`Invalid XML at ${filePath}: expected <testsuites> or <testsuite> root element`)
+      }
+      if (typeof suite !== 'object' || suite === null) {
+        return new TestRunResult(filePath, [])
+      }
       report = {
         testsuites: {
-          $: {time: suite.$.time},
+          $: {time: suite.$?.time ?? ''},
           testsuite: [suite]
         }
       }
@@ -56,6 +70,10 @@ export class PhpunitJunitParser implements TestParser {
   }
 
   private getTestRunResult(filePath: string, report: PhpunitReport): TestRunResult {
+    if (!report.testsuites || typeof report.testsuites !== 'object') {
+      return new TestRunResult(filePath, [])
+    }
+
     const suites: TestSuiteResult[] = []
     this.collectSuites(suites, report.testsuites.testsuite ?? [])
 
