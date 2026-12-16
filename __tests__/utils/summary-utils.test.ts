@@ -4,8 +4,9 @@ import * as path from 'path'
 import {fileURLToPath} from 'url'
 
 import {DotnetTrxParser} from '../../src/parsers/dotnet-trx/dotnet-trx-parser.js'
-import {DEFAULT_OPTIONS, getReport} from '../../src/report/get-report.js'
-import {appendSummary} from '../../src/utils/summary-utils.js'
+import {DEFAULT_OPTIONS, getReport, MAX_ACTIONS_SUMMARY_LENGTH} from '../../src/report/get-report.js'
+import {TestCaseResult, TestGroupResult, TestRunResult, TestSuiteResult} from '../../src/test-results.js'
+import {appendSummary, getExistingSummaryByteLength, SUMMARY_TRAILING_BYTES} from '../../src/utils/summary-utils.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const summaryFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'test-reporter-')), 'summary.md')
@@ -54,5 +55,33 @@ describe('appendSummary', () => {
     const lines = fs.readFileSync(summaryFile, 'utf8').split(/\r?\n/)
     const end = firstLines.length
     expect(lines.slice(end - 1, end + 2)).toEqual([lastLine, '', '## 1 passed, 3 failed and 0 skipped '])
+  })
+
+  it('keeps total GITHUB_STEP_SUMMARY size within 1 MiB when existing summary content is present (#654)', async () => {
+    // Simulate a previous step in a composite action writing 300 KiB to GITHUB_STEP_SUMMARY
+    const existingContent = 'Previous step summary line\n'.repeat(12000)
+    fs.writeFileSync(summaryFile, existingContent)
+
+    const existingBytes = getExistingSummaryByteLength()
+    expect(existingBytes).toBe(Buffer.byteLength(existingContent, 'utf8'))
+
+    const testCases = Array.from(
+      {length: 12000},
+      (_, i) => new TestCaseResult(`failed-test-case-${i}-${'a'.repeat(80)}`, 'failed', 5)
+    )
+    const result = new TestRunResult('large.trx', [
+      new TestSuiteResult('LargeSuite', [new TestGroupResult('LargeGroup', testCases)])
+    ])
+    const shortSummary = `0 passed, ${testCases.length} failed and 0 skipped `
+
+    const reservedBytes = existingBytes + SUMMARY_TRAILING_BYTES
+    const report = getReport([result], DEFAULT_OPTIONS, shortSummary, reservedBytes)
+    expect(report).toContain('has been trimmed**')
+
+    await appendSummary(report)
+
+    const finalSize = fs.statSync(summaryFile).size
+    expect(finalSize).toBeLessThanOrEqual(MAX_ACTIONS_SUMMARY_LENGTH)
+    expect(finalSize).toBeGreaterThan(existingBytes)
   })
 })
