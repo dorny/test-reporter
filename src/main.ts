@@ -15,6 +15,7 @@ import {TestRunResult} from './test-results.js'
 import {getAnnotations} from './report/get-annotations.js'
 import {getReport} from './report/get-report.js'
 
+import {CtrfJsonParser} from './parsers/ctrf-json/ctrf-json-parser.js'
 import {DartJsonParser} from './parsers/dart-json/dart-json-parser.js'
 import {DotnetNunitParser} from './parsers/dotnet-nunit/dotnet-nunit-parser.js'
 import {DotnetTrxParser} from './parsers/dotnet-trx/dotnet-trx-parser.js'
@@ -304,6 +305,8 @@ class TestReporter {
 
   getParser(reporter: string, options: ParseOptions): TestParser {
     switch (reporter) {
+      case 'ctrf-json':
+        return new CtrfJsonParser(options)
       case 'dart-json':
         return new DartJsonParser(options, 'dart')
       case 'dotnet-nunit':

@@ -23,6 +23,7 @@ jobs:
       matrix:
         reporter:
           [
+            ctrf-json,
             jest-junit,
             mocha-json,
             swift-xunit,
@@ -39,6 +40,8 @@ jobs:
             unreal-json
           ]
         include:
+          - reporter: ctrf-json
+            path: ./__tests__/fixtures/ctrf-json.json
           - reporter: jest-junit
             path: ./__tests__/fixtures/jest-junit.xml
           - reporter: mocha-json

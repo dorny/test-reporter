@@ -13,6 +13,7 @@ This [Github Action](https://github.com/features/actions) displays test results 
 |:--:|:--:|:--:|:--:|
 
 **Supported languages / frameworks:**
+- Common Test Report Format / [CTRF](https://ctrf.io/) (tool-agnostic JSON)
 - .NET / [dotnet test](https://docs.microsoft.com/en-us/dotnet/core/tools/dotnet-test#examples) ( [xUnit](https://xunit.net/) / [NUnit](https://nunit.org/) / [MSTest](https://github.com/Microsoft/testfx-docs) )
 - Dart / [test](https://pub.dev/packages/test)
 - Flutter / [test](https://pub.dev/packages/test)
@@ -141,6 +142,7 @@ jobs:
     path-replace-backslashes: 'false'
 
     # Format of test results. Supported options:
+    #   ctrf-json
     #   dart-json
     #   dotnet-nunit
     #   dotnet-trx
@@ -231,6 +233,30 @@ jobs:
 | slug_prefix| Random anchor links slug prefix generated for the summary headers |
 
 ## Supported formats
+
+<details>
+  <summary>ctrf-json (Experimental)</summary>
+
+Supports the [Common Test Report Format (CTRF)](https://ctrf.io/) JSON specification. Because CTRF v1 is not yet finalized, this reporter is marked experimental and is designed to tolerate optional fields and schema evolution.
+
+Generate a CTRF JSON report using any CTRF reporter for your test framework (e.g., `jest-ctrf-json-reporter`, `playwright-ctrf-json-reporter`, `pytest-ctrf`, `go-ctrf-json-reporter`), then configure the action:
+
+```yaml
+- name: Test Report
+  uses: dorny/test-reporter@v3
+  if: ${{ !cancelled() }}
+  with:
+    name: CTRF Tests
+    path: '**/ctrf-report.json'
+    reporter: ctrf-json
+```
+
+Supported fields:
+- `results.tests[]`: `name`, `status` (`passed`, `failed`, `skipped`, `pending`, `other`), `duration`, `suite` (`string` or `string[]`), `filePath`, `line`, `message`, `trace`
+- `results.summary`: `start`, `stop` (for total run duration)
+- `results.tool.name` (fallback suite name when neither `filePath` nor `suite` is provided)
+
+</details>
 
 <details>
   <summary>dart-json</summary>
