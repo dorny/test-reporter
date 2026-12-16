@@ -45,6 +45,19 @@ describe('git tracked files discovery (#574)', () => {
     expect(warnings).toEqual([])
   })
 
+  it('returns empty list without warnings when git repository has no tracked files', async () => {
+    const mockExec: ExecOutputFn = async () => ({
+      exitCode: 0,
+      stdout: '',
+      stderr: ''
+    })
+
+    const {result, warnings} = await captureStdout(() => listFiles(mockExec))
+
+    expect(result).toEqual([])
+    expect(warnings).toEqual([])
+  })
+
   it('emits a clear warning and returns empty list when git executable is missing', async () => {
     const mockExec: ExecOutputFn = async () => {
       throw new Error(
