@@ -35,7 +35,7 @@ export class CtrfJsonParser implements TestParser {
   }
 
   private validateReport(filePath: string, report: unknown): asserts report is CtrfReport {
-    if (!report || typeof report !== 'object') {
+    if (!report || typeof report !== 'object' || Array.isArray(report)) {
       throw new Error(`Invalid CTRF report at ${filePath}: expected a JSON object`)
     }
     const candidate = report as Partial<CtrfReport>

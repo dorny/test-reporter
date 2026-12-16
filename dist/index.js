@@ -60502,7 +60502,7 @@ class CtrfJsonParser {
         }
     }
     validateReport(filePath, report) {
-        if (!report || typeof report !== 'object') {
+        if (!report || typeof report !== 'object' || Array.isArray(report)) {
             throw new Error(`Invalid CTRF report at ${filePath}: expected a JSON object`);
         }
         const candidate = report;

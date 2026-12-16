@@ -153,6 +153,7 @@ describe('ctrf-json tests', () => {
   it('throws on missing required fields', async () => {
     const parser = new CtrfJsonParser({parseErrors: true, trackedFiles: []})
 
+    await expect(parser.parse('array.json', '[]')).rejects.toThrow(/expected a JSON object/)
     await expect(parser.parse('no-results.json', '{}')).rejects.toThrow(/missing required 'results' object/)
     await expect(parser.parse('no-tests.json', '{"results": {}}')).rejects.toThrow(
       /missing required 'results\.tests' array/
@@ -160,6 +161,37 @@ describe('ctrf-json tests', () => {
     await expect(parser.parse('bad-test.json', '{"results": {"tests": [{"duration": 10}]}}')).rejects.toThrow(
       /missing required 'name' or 'status' field/
     )
+  })
+
+  it('extracts annotation location from stack trace when filePath is omitted and respects parseErrors=false', async () => {
+    const json = JSON.stringify({
+      results: {
+        tests: [
+          {
+            name: 'trace fallback failure',
+            status: 'failed',
+            duration: 25,
+            suite: ['Core', 'Parser'],
+            message: 'Assertion failed',
+            trace: 'Error: Assertion failed\n    at Object.<anonymous> (/repo/src/parser.ts:42:9)'
+          }
+        ]
+      }
+    })
+
+    const withErrors = await new CtrfJsonParser({parseErrors: true, trackedFiles: ['src/parser.ts']}).parse(
+      'trace.json',
+      json
+    )
+    const failed = withErrors.suites[0].groups[0].tests[0]
+    expect(failed.error?.path).toBe('src/parser.ts')
+    expect(failed.error?.line).toBe(42)
+
+    const withoutErrors = await new CtrfJsonParser({parseErrors: false, trackedFiles: ['src/parser.ts']}).parse(
+      'trace.json',
+      json
+    )
+    expect(withoutErrors.suites[0].groups[0].tests[0].error).toBeUndefined()
   })
 
   it('handles large CTRF reports efficiently', async () => {
