@@ -96,6 +96,26 @@ describe('LocalFileProvider', () => {
       const loaded = await new LocalFileProvider('r', [trxPath]).load()
       expect(loaded.r).toHaveLength(1)
       expect(loaded.r[0].content).toBe('<TestRun/>')
+
+      process.chdir(tempDir)
+      const backslashLiteral = await new LocalFileProvider(
+        'r',
+        ['build (x86)\\run [1]\\TestResults\\Website.trx'],
+        true
+      ).load()
+      expect(backslashLiteral.r).toHaveLength(1)
+    })
+
+    it('discovers .trx files inside directories with spaces', async () => {
+      const spacedDir = path.join(tempDir, 'My Test Results', 'Run 01')
+      const trxPath = path.join(spacedDir, 'Website Report.trx')
+      fs.mkdirSync(spacedDir, {recursive: true})
+      fs.writeFileSync(trxPath, '<TestRun/>')
+
+      process.chdir(tempDir)
+      const loaded = await new LocalFileProvider('r', ['My Test Results/**/*.trx']).load()
+      expect(loaded.r).toHaveLength(1)
+      expect(loaded.r[0].file).toContain('Website Report.trx')
     })
 
     it('trims whitespace around patterns and deduplicates overlapping matches', async () => {

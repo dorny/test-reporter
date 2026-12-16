@@ -59897,13 +59897,17 @@ class LocalFileProvider {
             let paths = await out(globPat, { dot: true });
             // Fall back to direct file lookup when an exact path contains glob metacharacters (e.g. parentheses or brackets)
             if (paths.length === 0) {
-                try {
-                    if (external_fs_.statSync(trimmed).isFile()) {
-                        paths = [trimmed];
+                const candidates = globPat !== trimmed ? [trimmed, globPat] : [trimmed];
+                for (const candidate of candidates) {
+                    try {
+                        if (external_fs_.statSync(candidate).isFile()) {
+                            paths = [candidate];
+                            break;
+                        }
                     }
-                }
-                catch {
-                    // Not a literal existing file; keep empty match list
+                    catch {
+                        // Not a literal existing file; try next candidate
+                    }
                 }
             }
             for (const file of paths) {

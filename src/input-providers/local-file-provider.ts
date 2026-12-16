@@ -28,12 +28,16 @@ export class LocalFileProvider implements InputProvider {
 
       // Fall back to direct file lookup when an exact path contains glob metacharacters (e.g. parentheses or brackets)
       if (paths.length === 0) {
-        try {
-          if (fs.statSync(trimmed).isFile()) {
-            paths = [trimmed]
+        const candidates = globPat !== trimmed ? [trimmed, globPat] : [trimmed]
+        for (const candidate of candidates) {
+          try {
+            if (fs.statSync(candidate).isFile()) {
+              paths = [candidate]
+              break
+            }
+          } catch {
+            // Not a literal existing file; try next candidate
           }
-        } catch {
-          // Not a literal existing file; keep empty match list
         }
       }
 
