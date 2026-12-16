@@ -61032,6 +61032,254 @@ class DotnetTrxParser {
     }
 }
 
+;// CONCATENATED MODULE: ./node_modules/strip-bom/index.js
+function stripBom(string) {
+	if (typeof string !== 'string') {
+		throw new TypeError(`Expected a string, got ${typeof string}`);
+	}
+
+	// Catches EFBBBF (UTF-8 BOM) because the buffer-to-string
+	// conversion translates it to FEFF (UTF-16 BOM).
+	if (string.charCodeAt(0) === 0xFEFF) {
+		return string.slice(1);
+	}
+
+	return string;
+}
+
+;// CONCATENATED MODULE: ./lib/parsers/dotnet-xunit/dotnet-xunit-parser.js
+
+
+
+
+function extractXmlText(nodes) {
+    if (!nodes || nodes.length === 0) {
+        return '';
+    }
+    const first = nodes[0];
+    if (typeof first === 'string') {
+        return first;
+    }
+    return first?._ ?? '';
+}
+function parseDurationMs(secondsStr) {
+    if (secondsStr === undefined) {
+        return undefined;
+    }
+    const seconds = parseFloat(secondsStr);
+    return isNaN(seconds) ? undefined : seconds * 1000;
+}
+class DotnetXunitParser {
+    options;
+    assumedWorkDir;
+    constructor(options) {
+        this.options = options;
+    }
+    async parse(filePath, content) {
+        if (content.trim().length === 0) {
+            return new TestRunResult(filePath, []);
+        }
+        const report = await this.getXunitReport(filePath, content);
+        const assemblies = this.extractAssemblies(filePath, report);
+        return this.getTestRunResult(filePath, assemblies);
+    }
+    async getXunitReport(filePath, content) {
+        try {
+            return (await (0,xml2js.parseStringPromise)(stripBom(content)));
+        }
+        catch (e) {
+            throw new Error(`Invalid XML at ${filePath}\n\n${e}`);
+        }
+    }
+    extractAssemblies(filePath, report) {
+        if (!report || typeof report !== 'object') {
+            return [];
+        }
+        if (report.assemblies !== undefined) {
+            if (!report.assemblies || typeof report.assemblies !== 'object') {
+                return [];
+            }
+            return report.assemblies.assembly ?? [];
+        }
+        if (report.assembly !== undefined) {
+            if (!report.assembly || typeof report.assembly !== 'object') {
+                return [];
+            }
+            return [report.assembly];
+        }
+        throw new Error(`Invalid XML at ${filePath}: expected <assemblies> or <assembly> root element`);
+    }
+    getTestRunResult(filePath, assemblies) {
+        const suites = [];
+        let totalTimeMs = 0;
+        let hasAssemblyTime = false;
+        for (const assembly of assemblies) {
+            const assemblyTime = parseDurationMs(assembly.$?.time);
+            if (assemblyTime !== undefined) {
+                totalTimeMs += assemblyTime;
+                hasAssemblyTime = true;
+            }
+            const assemblyName = assembly.$?.name ?? '';
+            for (const collection of assembly.collection ?? []) {
+                suites.push(this.parseCollection(collection, assemblyName));
+            }
+            const assemblyErrors = this.extractAssemblyErrors(assembly);
+            if (assemblyErrors.length > 0) {
+                const errorSuiteName = assemblyName ? `${assemblyName} (errors)` : 'Assembly errors';
+                suites.push(new TestSuiteResult(errorSuiteName, [new TestGroupResult(undefined, assemblyErrors)], 0));
+            }
+        }
+        return new TestRunResult(filePath, suites, hasAssemblyTime ? totalTimeMs : undefined);
+    }
+    parseCollection(collection, assemblyName) {
+        const suiteName = (collection.$?.name ?? assemblyName).trim();
+        const time = parseDurationMs(collection.$?.time);
+        const tests = collection.test ?? [];
+        const groups = [];
+        for (const tc of tests) {
+            const groupName = tc.$?.type || undefined;
+            let group = groups.find(g => g.name === groupName);
+            if (group === undefined) {
+                group = { name: groupName, tests: [] };
+                groups.push(group);
+            }
+            group.tests.push(tc);
+        }
+        const groupResults = groups.map(grp => {
+            const testResults = grp.tests.map(tc => {
+                const name = (tc.$?.name ?? tc.$?.method ?? '').trim();
+                const result = this.getTestExecutionResult(tc);
+                const tcTime = parseDurationMs(tc.$?.time) ?? 0;
+                const error = this.getTestCaseError(tc);
+                return new TestCaseResult(name, result, tcTime, error);
+            });
+            return new TestGroupResult(grp.name, testResults);
+        });
+        return new TestSuiteResult(suiteName, groupResults, time);
+    }
+    extractAssemblyErrors(assembly) {
+        if (!assembly.errors) {
+            return [];
+        }
+        const errorCases = [];
+        for (const container of assembly.errors) {
+            if (typeof container === 'string' || !container?.error) {
+                continue;
+            }
+            for (const err of container.error) {
+                errorCases.push(this.parseAssemblyError(err));
+            }
+        }
+        return errorCases;
+    }
+    parseAssemblyError(err) {
+        const name = err.$?.name ?? err.$?.type ?? 'Assembly error';
+        const error = this.options.parseErrors && err.failure?.[0] ? this.parseFailure(err.failure[0]) : undefined;
+        return new TestCaseResult(name, 'failed', 0, error);
+    }
+    getTestExecutionResult(test) {
+        const raw = (test.$?.result ?? '').toLowerCase();
+        if (test.failure && test.failure.length > 0) {
+            return 'failed';
+        }
+        switch (raw) {
+            case 'pass':
+                return 'success';
+            case 'skip':
+            case 'notrun':
+                return 'skipped';
+            case 'fail':
+                return 'failed';
+            default:
+                return 'failed';
+        }
+    }
+    getTestCaseError(tc) {
+        if (!this.options.parseErrors || !tc.failure || tc.failure.length === 0) {
+            return undefined;
+        }
+        return this.parseFailure(tc.failure[0], tc.$?.['source-file'], tc.$?.['source-line']);
+    }
+    parseFailure(failure, sourceFile, sourceLine) {
+        const exceptionType = failure.$?.['exception-type'];
+        const rawMessage = extractXmlText(failure.message).trim();
+        const stackTrace = extractXmlText(failure['stack-trace']).trim();
+        let message = rawMessage;
+        if (exceptionType) {
+            message = rawMessage ? `${exceptionType}: ${rawMessage}` : exceptionType;
+        }
+        const detailsParts = [];
+        if (message) {
+            detailsParts.push(message);
+        }
+        if (stackTrace) {
+            detailsParts.push(stackTrace);
+        }
+        const details = detailsParts.join('\n');
+        let filePath;
+        let line;
+        if (stackTrace) {
+            const src = this.exceptionThrowSource(stackTrace);
+            if (src) {
+                filePath = src.path;
+                line = src.line;
+            }
+        }
+        if (!filePath && sourceFile) {
+            const normalized = this.toTrackedRelativePath(sourceFile);
+            if (normalized) {
+                filePath = normalized;
+                if (sourceLine) {
+                    const parsedLine = parseInt(sourceLine, 10);
+                    if (!isNaN(parsedLine)) {
+                        line = parsedLine;
+                    }
+                }
+            }
+        }
+        return {
+            path: filePath,
+            line,
+            message: message || undefined,
+            details
+        };
+    }
+    exceptionThrowSource(stackTrace) {
+        const lines = stackTrace.split(/\r?\n/);
+        const re = / in (.+):line (\d+)$/;
+        for (const str of lines) {
+            const match = str.match(re);
+            if (match !== null) {
+                const [, fileStr, lineStr] = match;
+                const relativePath = this.toTrackedRelativePath(fileStr);
+                if (relativePath) {
+                    return { path: relativePath, line: parseInt(lineStr, 10) };
+                }
+            }
+        }
+        return undefined;
+    }
+    toTrackedRelativePath(fileStr) {
+        const normalized = normalizeFilePath(fileStr);
+        if (this.options.trackedFiles.includes(normalized)) {
+            return normalized;
+        }
+        const workDir = this.getWorkDir(normalized);
+        if (workDir && normalized.startsWith(workDir)) {
+            const relative = normalized.substring(workDir.length);
+            if (this.options.trackedFiles.includes(relative)) {
+                return relative;
+            }
+        }
+        return undefined;
+    }
+    getWorkDir(filePath) {
+        return (this.options.workDir ??
+            this.assumedWorkDir ??
+            (this.assumedWorkDir = getBasePath(filePath, this.options.trackedFiles)));
+    }
+}
+
 ;// CONCATENATED MODULE: ./lib/parsers/golang-json/golang-json-parser.js
 
 class GolangJsonParser {
@@ -62583,6 +62831,7 @@ const sanitizeJSONContentString = (fileContentRaw) => {
 
 
 
+
 async function main() {
     try {
         const testReporter = new TestReporter();
@@ -62810,6 +63059,8 @@ class TestReporter {
                 return new DotnetNunitParser(options);
             case 'dotnet-trx':
                 return new DotnetTrxParser(options);
+            case 'dotnet-xunit':
+                return new DotnetXunitParser(options);
             case 'golang-json':
                 return new GolangJsonParser(options);
             case 'flutter-json':

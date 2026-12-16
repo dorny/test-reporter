@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assemblies timestamp="12/16/2026 10:00:00" schema-version="2">
+  <assembly name="/workspace/tests/MyApp.Tests/bin/Debug/net8.0/MyApp.Tests.dll" environment="64-bit .NET 8.0.0" test-framework="xUnit.net 2.9.2" run-date="2026-12-16" run-time="10:00:00" total="6" passed="3" failed="2" skipped="1" time="0.542" errors="0">
+    <errors />
+    <collection total="4" passed="2" failed="1" skipped="1" name="Test collection for MyApp.Tests.CalculatorTests" time="0.312">
+      <test name="MyApp.Tests.CalculatorTests.Add_ReturnsSum(a: 2, b: 3, expected: 5)" type="MyApp.Tests.CalculatorTests" method="Add_ReturnsSum" time="0.015" result="Pass" />
+      <test name="MyApp.Tests.CalculatorTests.Add_ReturnsSum(a: -1, b: 1, expected: 0)" type="MyApp.Tests.CalculatorTests" method="Add_ReturnsSum" time="0.004" result="Pass" />
+      <test name="MyApp.Tests.CalculatorTests.Divide_ByZero_Throws" type="MyApp.Tests.CalculatorTests" method="Divide_ByZero_Throws" time="0.123" result="Fail">
+        <failure exception-type="Xunit.Sdk.EqualException">
+          <message><![CDATA[Assert.Equal() Failure
+Expected: 5
+Actual:   4]]></message>
+          <stack-trace><![CDATA[   at MyApp.Tests.CalculatorTests.Divide_ByZero_Throws() in /workspace/tests/MyApp.Tests/CalculatorTests.cs:line 42]]></stack-trace>
+        </failure>
+      </test>
+      <test name="MyApp.Tests.CalculatorTests.Multiply_PendingFeature" type="MyApp.Tests.CalculatorTests" method="Multiply_PendingFeature" time="0.000" result="Skip">
+        <reason><![CDATA[Feature not implemented yet]]></reason>
+      </test>
+    </collection>
+    <collection total="2" passed="1" failed="1" skipped="0" name="Test collection for MyApp.Tests.OrderServiceTests" time="0.230">
+      <test name="MyApp.Tests.OrderServiceTests.CreateOrder_ValidPayload_Succeeds" type="MyApp.Tests.OrderServiceTests" method="CreateOrder_ValidPayload_Succeeds" time="0.110" result="Pass" />
+      <test name="MyApp.Tests.OrderServiceTests.CancelOrder_UnknownId_Throws" type="MyApp.Tests.OrderServiceTests" method="CancelOrder_UnknownId_Throws" time="0.120" result="Fail">
+        <failure exception-type="System.InvalidOperationException">
+          <message><![CDATA[Order 999 was not found.]]></message>
+          <stack-trace><![CDATA[   at MyApp.Tests.OrderServiceTests.CancelOrder_UnknownId_Throws() in /workspace/tests/MyApp.Tests/OrderServiceTests.cs:line 88]]></stack-trace>
+        </failure>
+      </test>
+    </collection>
+  </assembly>
+</assemblies>

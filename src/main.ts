@@ -18,6 +18,7 @@ import {getReport} from './report/get-report.js'
 import {DartJsonParser} from './parsers/dart-json/dart-json-parser.js'
 import {DotnetNunitParser} from './parsers/dotnet-nunit/dotnet-nunit-parser.js'
 import {DotnetTrxParser} from './parsers/dotnet-trx/dotnet-trx-parser.js'
+import {DotnetXunitParser} from './parsers/dotnet-xunit/dotnet-xunit-parser.js'
 import {GolangJsonParser} from './parsers/golang-json/golang-json-parser.js'
 import {JavaJunitParser} from './parsers/java-junit/java-junit-parser.js'
 import {JestJunitParser} from './parsers/jest-junit/jest-junit-parser.js'
@@ -310,6 +311,8 @@ class TestReporter {
         return new DotnetNunitParser(options)
       case 'dotnet-trx':
         return new DotnetTrxParser(options)
+      case 'dotnet-xunit':
+        return new DotnetXunitParser(options)
       case 'golang-json':
         return new GolangJsonParser(options)
       case 'flutter-json':
