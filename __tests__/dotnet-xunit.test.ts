@@ -139,6 +139,37 @@ describe('dotnet-xunit tests', () => {
     expect(zeroTests.result).toBe('success')
   })
 
+  it('handles multiple assemblies, inconclusive outcomes, and self-closing assembly/collection elements', async () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+    <assemblies>
+      <assembly name="First.Tests.dll" time="0.200">
+        <collection name="FirstCollection" time="0.200">
+          <test name="First.Pass" type="First.Tests" method="Pass" time="0.150" result="Pass" />
+          <test name="First.Inconclusive" type="First.Tests" method="Inconclusive" time="0.050" result="Inconclusive" />
+        </collection>
+      </assembly>
+      <assembly name="Second.Tests.dll" time="0.300">
+        <collection name="SecondCollection" time="0.300">
+          <test name="Second.Fail" type="Second.Tests" method="Fail" time="0.300" result="Fail">
+            <failure exception-type="System.Exception"><message>Boom</message></failure>
+          </test>
+        </collection>
+        <collection/>
+      </assembly>
+      <assembly/>
+    </assemblies>`
+
+    const parser = new DotnetXunitParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse('multi.xml', xml)
+
+    expect(result.tests).toBe(3)
+    expect(result.passed).toBe(1)
+    expect(result.skipped).toBe(1)
+    expect(result.failed).toBe(1)
+    expect(result.time).toBeCloseTo(500, 5)
+    expect(result.suites.map(s => s.name)).toEqual(['FirstCollection', 'SecondCollection'])
+  })
+
   it('throws on invalid XML or non-xUnit root elements', async () => {
     const parser = new DotnetXunitParser({parseErrors: true, trackedFiles: []})
 

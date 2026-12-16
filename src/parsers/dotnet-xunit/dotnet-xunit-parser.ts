@@ -87,6 +87,9 @@ export class DotnetXunitParser implements TestParser {
     let hasAssemblyTime = false
 
     for (const assembly of assemblies) {
+      if (!assembly || typeof assembly !== 'object') {
+        continue
+      }
       const assemblyTime = parseDurationMs(assembly.$?.time)
       if (assemblyTime !== undefined) {
         totalTimeMs += assemblyTime
@@ -96,6 +99,9 @@ export class DotnetXunitParser implements TestParser {
       const assemblyName = assembly.$?.name ?? ''
 
       for (const collection of assembly.collection ?? []) {
+        if (!collection || typeof collection !== 'object') {
+          continue
+        }
         suites.push(this.parseCollection(collection, assemblyName))
       }
 
@@ -172,6 +178,7 @@ export class DotnetXunitParser implements TestParser {
         return 'success'
       case 'skip':
       case 'notrun':
+      case 'inconclusive':
         return 'skipped'
       case 'fail':
         return 'failed'
