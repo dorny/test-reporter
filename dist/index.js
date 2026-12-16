@@ -60084,12 +60084,13 @@ const DEFAULT_OPTIONS = {
     reportTitle: '',
     collapsed: 'auto'
 };
-function getReport(results, options = DEFAULT_OPTIONS, shortSummary = '') {
+function getReport(results, options = DEFAULT_OPTIONS, shortSummary = '', reservedBytes = 0) {
     applySort(results);
+    const maxAllowedBytes = Math.max(0, getMaxReportLength(options) - Math.max(0, reservedBytes));
     const opts = { ...options };
     let lines = renderReport(results, opts, shortSummary);
     let report = lines.join('\n');
-    if (getByteLength(report) <= getMaxReportLength(options)) {
+    if (getByteLength(report) <= maxAllowedBytes) {
         return report;
     }
     if (opts.listTests === 'all') {
@@ -60097,38 +60098,58 @@ function getReport(results, options = DEFAULT_OPTIONS, shortSummary = '') {
         opts.listTests = 'failed';
         lines = renderReport(results, opts, shortSummary);
         report = lines.join('\n');
-        if (getByteLength(report) <= getMaxReportLength(options)) {
+        if (getByteLength(report) <= maxAllowedBytes) {
             return report;
         }
     }
     warning(`Test report summary exceeded limit of ${getMaxReportLength(options)} bytes and will be trimmed`);
-    return trimReport(lines, options);
+    return trimReport(lines, options, reservedBytes);
 }
 function getMaxReportLength(options = DEFAULT_OPTIONS) {
     return options.useActionsSummary ? MAX_ACTIONS_SUMMARY_LENGTH : MAX_REPORT_LENGTH;
 }
-function trimReport(lines, options) {
+function trimReport(lines, options = DEFAULT_OPTIONS, reservedBytes = 0) {
+    const limit = getMaxReportLength(options);
+    const maxAllowedBytes = Math.max(0, limit - Math.max(0, reservedBytes));
     const closingBlock = '```';
-    const errorMsg = `**Report exceeded GitHub limit of ${getMaxReportLength(options)} bytes and has been trimmed**`;
-    const maxErrorMsgLength = closingBlock.length + errorMsg.length + 2;
-    const maxReportLength = getMaxReportLength(options) - maxErrorMsgLength;
+    const closingDetails = '</details>';
+    const errorMsg = `**Report exceeded GitHub limit of ${limit} bytes and has been trimmed**`;
+    const errorMsgBytes = getByteLength(errorMsg);
+    if (maxAllowedBytes < errorMsgBytes) {
+        return '';
+    }
     let reportLength = 0;
     let codeBlock = false;
+    let detailsOpen = false;
     let endLineIndex = 0;
     for (endLineIndex = 0; endLineIndex < lines.length; endLineIndex++) {
         const line = lines[endLineIndex];
         const lineLength = getByteLength(line);
-        reportLength += lineLength + 1;
-        if (reportLength > maxReportLength) {
+        const nextBodyBytes = endLineIndex === 0 ? lineLength : reportLength + 1 + lineLength;
+        const nextCodeBlock = line === closingBlock ? !codeBlock : codeBlock;
+        const nextDetailsOpen = line.startsWith('<details>') ? true : line === closingDetails ? false : detailsOpen;
+        let suffixBytes = 1 + errorMsgBytes;
+        if (nextCodeBlock) {
+            suffixBytes += 1 + getByteLength(closingBlock);
+        }
+        if (nextDetailsOpen) {
+            // Reserve space for `</details>` plus a blank line so following Markdown renders outside the HTML block
+            suffixBytes += 2 + getByteLength(closingDetails);
+        }
+        if (nextBodyBytes + suffixBytes > maxAllowedBytes) {
             break;
         }
-        if (line === '```') {
-            codeBlock = !codeBlock;
-        }
+        reportLength = nextBodyBytes;
+        codeBlock = nextCodeBlock;
+        detailsOpen = nextDetailsOpen;
     }
     const reportLines = lines.slice(0, endLineIndex);
     if (codeBlock) {
-        reportLines.push('```');
+        reportLines.push(closingBlock);
+    }
+    if (detailsOpen) {
+        reportLines.push(closingDetails);
+        reportLines.push('');
     }
     reportLines.push(errorMsg);
     return reportLines.join('\n');
@@ -62171,6 +62192,28 @@ async function retryOnNotFound(fn, wait = external_node_timers_promises_namespac
 
 ;// CONCATENATED MODULE: ./lib/utils/summary-utils.js
 
+
+
+/**
+ * Number of bytes appended by `appendSummary()` after the report content
+ * (`addRaw(report, true)` adds one EOL and `addEOL()` adds a second EOL).
+ */
+const SUMMARY_TRAILING_BYTES = Buffer.byteLength(external_node_os_namespaceObject.EOL + external_node_os_namespaceObject.EOL, 'utf8');
+/**
+ * Returns the current byte size of the `GITHUB_STEP_SUMMARY` file, or 0 if unset/missing.
+ */
+function getExistingSummaryByteLength() {
+    const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+    if (!summaryPath) {
+        return 0;
+    }
+    try {
+        return (0,external_node_fs_namespaceObject.statSync)(summaryPath).size;
+    }
+    catch {
+        return 0;
+    }
+}
 /**
  * Appends a report to the job summary, followed by a blank line.
  * With an `artifact` pattern, every matching artifact gets its own report in the same summary (#675).
@@ -62723,6 +62766,7 @@ class TestReporter {
         const shortSummary = `${passed} passed, ${failed} failed and ${skipped} skipped `;
         let baseUrl = '';
         if (this.useActionsSummary) {
+            const reservedBytes = getExistingSummaryByteLength() + SUMMARY_TRAILING_BYTES;
             const summary = getReport(results, {
                 name,
                 listSuites,
@@ -62735,11 +62779,16 @@ class TestReporter {
                 badgeTitle,
                 reportTitle,
                 collapsed
-            }, shortSummary);
+            }, shortSummary, reservedBytes);
             info('Summary content:');
             info(summary);
             this.writeSummaryFile(summary);
-            await appendSummary(summary);
+            if (summary.length > 0) {
+                await appendSummary(summary);
+            }
+            else {
+                warning('Skipping writing to Actions summary because no space remains within the GitHub summary limit');
+            }
         }
         else {
             info(`Creating check run ${name}`);
