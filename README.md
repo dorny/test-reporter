@@ -144,6 +144,7 @@ jobs:
     #   dart-json
     #   dotnet-nunit
     #   dotnet-trx
+    #   dotnet-xunit
     #   flutter-json
     #   golang-json
     #   java-junit
@@ -288,6 +289,35 @@ Supported testing frameworks:
 - [NUnit](https://nunit.org/)
 
 For more information see [dotnet test](https://docs.microsoft.com/en-us/dotnet/core/tools/dotnet-test#examples)
+</details>
+
+<details>
+  <summary>dotnet-xunit</summary>
+
+Supports the [xUnit.net XML Format v2](https://xunit.net/docs/format-xml-v2) report format (distinct from xUnit v1 and TRX).
+
+With the xUnit.net console runner or `xunit.runner.visualstudio` / `XunitXml.TestLogger`, generate a v2 XML report:
+
+```bash
+dotnet test --logger "xunit;LogFilePath=test-results.xml"
+```
+
+Example GitHub Actions workflow step:
+
+```yaml
+- name: Test Report
+  uses: dorny/test-reporter@v3
+  if: ${{ !cancelled() }}
+  with:
+    name: xUnit v2 Tests
+    path: '**/test-results.xml'
+    reporter: dotnet-xunit
+```
+
+Known limitations:
+- Targets xUnit XML Format v2 (`<assemblies>` / `<assembly>` with `<collection>` and `<test>` elements). For xUnit v1 or Visual Studio TRX output, use `dotnet-trx`.
+- Code annotations require source file paths in failure `<stack-trace>` elements (or `source-file` / `source-line` attributes) matching files tracked in the repository.
+
 </details>
 
 <details>
