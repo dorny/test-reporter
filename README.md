@@ -192,6 +192,20 @@ jobs:
     #   none
     list-files: 'all'
 
+    # Controls which rows are included in summary tables (report and suite tables):
+    #   all
+    #   failed
+    #   none
+    # When omitted, inherits list-files and list-suites behavior.
+    table-summary: ''
+
+    # Controls which detailed test sections are included in the report:
+    #   all
+    #   failed
+    #   none
+    # When omitted, inherits only-summary, list-suites, and list-tests behavior.
+    details-summary: ''
+
     # Limits number of created annotations with error message and stack trace captured during test execution.
     # Must be less or equal to 50.
     max-annotations: '10'

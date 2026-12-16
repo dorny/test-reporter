@@ -60092,9 +60092,12 @@ function getReport(results, options = DEFAULT_OPTIONS, shortSummary = '') {
     if (getByteLength(report) <= getMaxReportLength(options)) {
         return report;
     }
-    if (opts.listTests === 'all') {
+    if (opts.listTests === 'all' && opts.detailsSummary !== 'failed' && opts.detailsSummary !== 'none') {
         info("Test report summary is too big - setting 'listTests' to 'failed'");
         opts.listTests = 'failed';
+        if (opts.detailsSummary === 'all') {
+            opts.detailsSummary = 'failed';
+        }
         lines = renderReport(results, opts, shortSummary);
         report = lines.join('\n');
         if (getByteLength(report) <= getMaxReportLength(options)) {
@@ -60200,14 +60203,18 @@ function getTestRunsReport(testRuns, options) {
     }
     const reportSlug = makeReportSlug(options);
     sections.push(`# <a name="${reportSlug.id}"></a> Tests report`);
-    // Filter test runs based on list-files option
-    const filteredTestRuns = options.listFiles === 'failed'
-        ? testRuns.filter(tr => tr.result === 'failed')
-        : options.listFiles === 'none'
-            ? []
-            : testRuns;
-    const tableData = filteredTestRuns
+    // Filter test runs for the summary table (table-summary overrides list-files for the table when set)
+    const tableFilter = options.tableSummary ?? options.listFiles;
+    const tableTestRuns = testRuns
         .map((tr, originalIndex) => ({ tr, originalIndex }))
+        .filter(({ tr }) => {
+        if (tableFilter === 'none')
+            return false;
+        if (tableFilter === 'failed')
+            return tr.result === 'failed';
+        return true;
+    });
+    const tableData = tableTestRuns
         .filter(({ tr }) => tr.passed > 0 || tr.failed > 0 || tr.skipped > 0)
         .map(({ tr, originalIndex }) => {
         const time = formatTime(tr.time);
@@ -60223,8 +60230,21 @@ function getTestRunsReport(testRuns, options) {
         const resultsTable = table(['Report', 'Passed', 'Failed', 'Skipped', 'Time'], [Align.Left, Align.Right, Align.Right, Align.Right, Align.Right], ...tableData);
         sections.push(resultsTable);
     }
-    if (options.onlySummary === false) {
-        const suitesReports = filteredTestRuns.map((tr, i) => getSuitesReport(tr, i, options)).flat();
+    const showDetails = options.onlySummary === false && options.detailsSummary !== 'none';
+    if (showDetails) {
+        const detailsFileFilter = options.detailsSummary ?? options.listFiles;
+        const detailsTestRuns = testRuns
+            .map((tr, originalIndex) => ({ tr, originalIndex }))
+            .filter(({ tr }) => {
+            if (detailsFileFilter === 'none')
+                return false;
+            if (detailsFileFilter === 'failed')
+                return tr.result === 'failed';
+            return true;
+        });
+        const suitesReports = detailsTestRuns
+            .map(({ tr, originalIndex }) => getSuitesReport(tr, originalIndex, options))
+            .flat();
         sections.push(...suitesReports);
     }
     if (shouldCollapse) {
@@ -60234,8 +60254,13 @@ function getTestRunsReport(testRuns, options) {
 }
 function getSuitesReport(tr, runIndex, options) {
     const sections = [];
-    const suites = options.listSuites === 'failed' ? tr.failedSuites : tr.suites;
-    if (options.listSuites !== 'none') {
+    const effectiveListSuites = options.detailsSummary ?? options.listSuites;
+    const effectiveListTests = options.detailsSummary ?? options.listTests;
+    const suites = effectiveListSuites === 'failed' ? tr.failedSuites : tr.suites;
+    const indexedTableSuites = suites
+        .map((s, originalIndex) => ({ s, originalIndex }))
+        .filter(({ s }) => options.tableSummary !== 'failed' || s.result === 'failed');
+    if (effectiveListSuites !== 'none') {
         const trSlug = makeRunSlug(runIndex, options);
         const nameLink = `<a id="${trSlug.id}" href="${options.baseUrl + trSlug.link}">${tr.path}</a>`;
         const icon = getResultIcon(tr.result);
@@ -60245,12 +60270,12 @@ function getSuitesReport(tr, runIndex, options) {
             ? `**${tr.tests}** tests were completed in **${time}** with **${tr.passed}** passed, **${tr.failed}** failed and **${tr.skipped}** skipped.`
             : 'No tests found';
         sections.push(headingLine2);
-        if (suites.length > 0) {
-            const suitesTable = table(['Test suite', 'Passed', 'Failed', 'Skipped', 'Time'], [Align.Left, Align.Right, Align.Right, Align.Right, Align.Right], ...suites.map((s, suiteIndex) => {
+        if (options.tableSummary !== 'none' && indexedTableSuites.length > 0) {
+            const suitesTable = table(['Test suite', 'Passed', 'Failed', 'Skipped', 'Time'], [Align.Left, Align.Right, Align.Right, Align.Right, Align.Right], ...indexedTableSuites.map(({ s, originalIndex }) => {
                 const tsTime = formatTime(s.time);
                 const tsName = s.name;
-                const skipLink = options.listTests === 'none' || (options.listTests === 'failed' && s.result !== 'failed');
-                const tsAddr = options.baseUrl + makeSuiteSlug(runIndex, suiteIndex, options).link;
+                const skipLink = effectiveListTests === 'none' || (effectiveListTests === 'failed' && s.result !== 'failed');
+                const tsAddr = options.baseUrl + makeSuiteSlug(runIndex, originalIndex, options).link;
                 const tsNameLink = skipLink ? tsName : markdown_utils_link(tsName, tsAddr);
                 const passed = s.passed > 0 ? `${s.passed} ${Icon.success}` : '';
                 const failed = s.failed > 0 ? `${s.failed} ${Icon.fail}` : '';
@@ -60260,8 +60285,10 @@ function getSuitesReport(tr, runIndex, options) {
             sections.push(suitesTable);
         }
     }
-    if (options.listTests !== 'none') {
-        const tests = suites.map((ts, suiteIndex) => getTestsReport(ts, runIndex, suiteIndex, options)).flat();
+    if (effectiveListTests !== 'none') {
+        const tests = suites
+            .map((ts, suiteIndex) => getTestsReport(ts, runIndex, suiteIndex, { ...options, listTests: effectiveListTests }))
+            .flat();
         if (tests.length > 1) {
             sections.push(...tests);
         }
@@ -62604,6 +62631,10 @@ class TestReporter {
     listSuites = getInput('list-suites', { required: true });
     listTests = getInput('list-tests', { required: true });
     listFiles = getInput('list-files', { required: true });
+    tableSummaryInput = getInput('table-summary', { required: false });
+    detailsSummaryInput = getInput('details-summary', { required: false });
+    tableSummary = (this.tableSummaryInput || undefined);
+    detailsSummary = (this.detailsSummaryInput || undefined);
     maxAnnotations = parseInt(getInput('max-annotations', { required: true }));
     failOnError = getInput('fail-on-error', { required: true }) === 'true';
     failOnEmpty = getInput('fail-on-empty', { required: true }) === 'true';
@@ -62630,6 +62661,20 @@ class TestReporter {
         }
         if (this.listFiles !== 'all' && this.listFiles !== 'failed' && this.listFiles !== 'none') {
             setFailed(`Input parameter 'list-files' has invalid value`);
+            return;
+        }
+        if (this.tableSummary !== undefined &&
+            this.tableSummary !== 'all' &&
+            this.tableSummary !== 'failed' &&
+            this.tableSummary !== 'none') {
+            setFailed(`Input parameter 'table-summary' has invalid value`);
+            return;
+        }
+        if (this.detailsSummary !== undefined &&
+            this.detailsSummary !== 'all' &&
+            this.detailsSummary !== 'failed' &&
+            this.detailsSummary !== 'none') {
+            setFailed(`Input parameter 'details-summary' has invalid value`);
             return;
         }
         if (this.collapsed !== 'auto' && this.collapsed !== 'always' && this.collapsed !== 'never') {
@@ -62716,7 +62761,7 @@ class TestReporter {
                 throw error;
             }
         }
-        const { listSuites, listTests, slugPrefix, listFiles, onlySummary, useActionsSummary, badgeTitle, reportTitle, collapsed } = this;
+        const { listSuites, listTests, slugPrefix, listFiles, onlySummary, useActionsSummary, badgeTitle, reportTitle, collapsed, tableSummary, detailsSummary } = this;
         const passed = results.reduce((sum, tr) => sum + tr.passed, 0);
         const failed = results.reduce((sum, tr) => sum + tr.failed, 0);
         const skipped = results.reduce((sum, tr) => sum + tr.skipped, 0);
@@ -62734,7 +62779,9 @@ class TestReporter {
                 useActionsSummary,
                 badgeTitle,
                 reportTitle,
-                collapsed
+                collapsed,
+                tableSummary,
+                detailsSummary
             }, shortSummary);
             info('Summary content:');
             info(summary);
@@ -62767,7 +62814,9 @@ class TestReporter {
                 useActionsSummary,
                 badgeTitle,
                 reportTitle,
-                collapsed
+                collapsed,
+                tableSummary,
+                detailsSummary
             });
             info('Creating annotations');
             const annotations = getAnnotations(results, this.maxAnnotations);
