@@ -401,9 +401,30 @@ describe('getReport', () => {
       expect(report).toContain('|Report|Passed|Failed|Skipped|Time|')
       expect(report).toContain('|[mixed-results.xml]')
       expect(report).not.toContain('|[all-pass.xml]')
-      // Suite table only lists the failed suite
-      expect(report).toContain('|[failing-suite]')
+      // Suite table only lists the failed suite and links to its matching detail anchor (r1s0 vs r1s1)
+      expect(report).toContain('|[failing-suite](#user-content-r1s0)|')
+      expect(report).toContain('<a id="user-content-r1s0" href="#user-content-r1s0">failing-suite</a>')
       expect(report).not.toContain('|[passing-suite]')
+    })
+
+    it('keeps suite table anchor links aligned with detail headings when passing suites sort before failing suites', () => {
+      const alphaPassing = new TestSuiteResult('alpha-passing', [
+        new TestGroupResult('g', [new TestCaseResult('ok', 'success', 5)])
+      ])
+      const zetaFailing = new TestSuiteResult('zeta-failing', [
+        new TestGroupResult('g', [new TestCaseResult('bad', 'failed', 5, {message: 'err', details: 'err'})])
+      ])
+      const runs = [new TestRunResult('run.xml', [alphaPassing, zetaFailing])]
+
+      const report = getReport(runs, {
+        ...DEFAULT_OPTIONS,
+        tableSummary: 'failed',
+        detailsSummary: 'all'
+      })
+
+      // alpha-passing is r0s0, zeta-failing is r0s1 — suite table link MUST point to r0s1
+      expect(report).toContain('|[zeta-failing](#user-content-r0s1)|')
+      expect(report).toContain('<a id="user-content-r0s1" href="#user-content-r0s1">zeta-failing</a>')
     })
 
     it('table-summary="none" omits both report and suite tables while keeping details when details-summary="failed"', () => {

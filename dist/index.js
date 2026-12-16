@@ -60257,7 +60257,9 @@ function getSuitesReport(tr, runIndex, options) {
     const effectiveListSuites = options.detailsSummary ?? options.listSuites;
     const effectiveListTests = options.detailsSummary ?? options.listTests;
     const suites = effectiveListSuites === 'failed' ? tr.failedSuites : tr.suites;
-    const tableSuites = options.tableSummary === 'failed' ? tr.failedSuites : suites;
+    const indexedTableSuites = suites
+        .map((s, originalIndex) => ({ s, originalIndex }))
+        .filter(({ s }) => options.tableSummary !== 'failed' || s.result === 'failed');
     if (effectiveListSuites !== 'none') {
         const trSlug = makeRunSlug(runIndex, options);
         const nameLink = `<a id="${trSlug.id}" href="${options.baseUrl + trSlug.link}">${tr.path}</a>`;
@@ -60268,12 +60270,12 @@ function getSuitesReport(tr, runIndex, options) {
             ? `**${tr.tests}** tests were completed in **${time}** with **${tr.passed}** passed, **${tr.failed}** failed and **${tr.skipped}** skipped.`
             : 'No tests found';
         sections.push(headingLine2);
-        if (options.tableSummary !== 'none' && tableSuites.length > 0) {
-            const suitesTable = table(['Test suite', 'Passed', 'Failed', 'Skipped', 'Time'], [Align.Left, Align.Right, Align.Right, Align.Right, Align.Right], ...tableSuites.map((s, suiteIndex) => {
+        if (options.tableSummary !== 'none' && indexedTableSuites.length > 0) {
+            const suitesTable = table(['Test suite', 'Passed', 'Failed', 'Skipped', 'Time'], [Align.Left, Align.Right, Align.Right, Align.Right, Align.Right], ...indexedTableSuites.map(({ s, originalIndex }) => {
                 const tsTime = formatTime(s.time);
                 const tsName = s.name;
                 const skipLink = effectiveListTests === 'none' || (effectiveListTests === 'failed' && s.result !== 'failed');
-                const tsAddr = options.baseUrl + makeSuiteSlug(runIndex, suiteIndex, options).link;
+                const tsAddr = options.baseUrl + makeSuiteSlug(runIndex, originalIndex, options).link;
                 const tsNameLink = skipLink ? tsName : markdown_utils_link(tsName, tsAddr);
                 const passed = s.passed > 0 ? `${s.passed} ${Icon.success}` : '';
                 const failed = s.failed > 0 ? `${s.failed} ${Icon.fail}` : '';
