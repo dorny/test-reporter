@@ -34,6 +34,7 @@ jobs:
             golang-json,
             tester-junit,
             phpunit-junit,
+            playwright-json,
             python-xunit,
             rspec-json,
             unreal-json
@@ -61,6 +62,8 @@ jobs:
             path: ./__tests__/fixtures/nette-tester/tester-v1.7-report.xml
           - reporter: phpunit-junit
             path: ./__tests__/fixtures/phpunit/phpunit.xml
+          - reporter: playwright-json
+            path: ./__tests__/fixtures/playwright-json.json
           - reporter: python-xunit
             path: ./__tests__/fixtures/python-xunit-pytest.xml
           - reporter: rspec-json

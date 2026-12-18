@@ -24,6 +24,7 @@ import {JestJunitParser} from './parsers/jest-junit/jest-junit-parser.js'
 import {MochaJsonParser} from './parsers/mocha-json/mocha-json-parser.js'
 import {PhpunitJunitParser} from './parsers/phpunit-junit/phpunit-junit-parser.js'
 import {PythonXunitParser} from './parsers/python-xunit/python-xunit-parser.js'
+import {PlaywrightJsonParser} from './parsers/playwright-json/playwright-json-parser.js'
 import {RspecJsonParser} from './parsers/rspec-json/rspec-json-parser.js'
 import {SwiftXunitParser} from './parsers/swift-xunit/swift-xunit-parser.js'
 import {NetteTesterJunitParser} from './parsers/tester-junit/tester-junit-parser.js'
@@ -322,6 +323,8 @@ class TestReporter {
         return new MochaJsonParser(options)
       case 'phpunit-junit':
         return new PhpunitJunitParser(options)
+      case 'playwright-json':
+        return new PlaywrightJsonParser(options)
       case 'python-xunit':
         return new PythonXunitParser(options)
       case 'rspec-json':

@@ -1,0 +1,32 @@
+{
+  "config": {"rootDir": "/checkout/tests", "failOnFlakyTests": false},
+  "suites": [{
+    "title": "cart.spec.ts", "file": "cart.spec.ts", "specs": [],
+    "suites": [{
+      "title": "cart", "file": "cart.spec.ts", "specs": [{
+        "title": "checkout", "file": "cart.spec.ts", "line": 4,
+        "tests": [
+          {
+            "projectName": "chromium", "expectedStatus": "passed", "status": "flaky",
+            "results": [
+              {"status": "failed", "duration": 20, "error": {"message": "offline"}, "errors": []},
+              {"status": "passed", "duration": 10, "errors": []}
+            ]
+          },
+          {
+            "projectName": "webkit", "expectedStatus": "passed", "status": "unexpected",
+            "results": [{
+              "status": "timedOut", "duration": 1000, "errors": [],
+              "error": {
+                "message": "\u001b[31mTimeout\u001b[0m",
+                "location": {"file": "/checkout/tests/cart.spec.ts", "line": 7}
+              }
+            }]
+          }
+        ]
+      }]
+    }]
+  }],
+  "errors": [],
+  "stats": {"duration": 1020}
+}

@@ -61816,6 +61816,86 @@ class PythonXunitParser extends JavaJunitParser {
     }
 }
 
+;// CONCATENATED MODULE: ./lib/parsers/playwright-json/playwright-json-parser.js
+
+
+
+
+class PlaywrightJsonParser {
+    options;
+    constructor(options) {
+        this.options = options;
+    }
+    async parse(path, content) {
+        let report;
+        try {
+            report = JSON.parse(content);
+        }
+        catch (e) {
+            throw new Error(`Invalid JSON at ${path}\n\n${e}`);
+        }
+        if (!Array.isArray(report?.suites) || !report.config?.rootDir || !Array.isArray(report.errors) || !report.stats) {
+            throw new Error(`Invalid Playwright JSON report at ${path}`);
+        }
+        const suites = report.suites.map(file => {
+            const suite = new TestSuiteResult(file.file, []);
+            this.addTests(report, file, suite, []);
+            return suite;
+        });
+        if (report.errors.length) {
+            const errors = report.errors.map((error, i) => new TestCaseResult(`Run error ${i + 1}`, 'failed', 0, this.getError(report, error)));
+            suites.push(new TestSuiteResult(path, [new TestGroupResult(null, errors)]));
+        }
+        const result = new TestRunResult(path, suites, report.stats.duration);
+        result.sort(true);
+        return result;
+    }
+    addTests(report, suite, target, titles) {
+        if (suite.specs.length) {
+            const group = new TestGroupResult(titles.join(' › ') || null, []);
+            target.groups.push(group);
+            for (const spec of suite.specs) {
+                for (const test of spec.tests) {
+                    const project = test.projectName ? `[${test.projectName}] ` : '';
+                    const flaky = test.status === 'flaky';
+                    const name = project + spec.title + (flaky ? ' (flaky)' : '');
+                    const time = test.results.reduce((sum, r) => sum + r.duration, 0);
+                    const failed = test.status === 'unexpected' || (flaky && report.config.failOnFlakyTests);
+                    const result = failed ? 'failed' : test.status === 'skipped' ? 'skipped' : 'success';
+                    let error;
+                    if (failed && this.options.parseErrors) {
+                        const last = test.results.at(-1);
+                        const attempt = flaky ? test.results.find(r => r.error || r.errors?.length) : last;
+                        const failure = attempt?.error ??
+                            attempt?.errors?.[0] ?? { message: `Expected ${test.expectedStatus}, received ${last?.status}` };
+                        error = this.getError(report, failure, spec);
+                    }
+                    group.tests.push(new TestCaseResult(name, result, time, error));
+                }
+            }
+        }
+        for (const child of suite.suites ?? []) {
+            this.addTests(report, child, target, [...titles, child.title]);
+        }
+    }
+    getError(report, error, spec) {
+        if (!this.options.parseErrors)
+            return undefined;
+        const message = (0,external_node_util_.stripVTControlCharacters)(error.message ?? error.value ?? 'Test failed');
+        const details = (0,external_node_util_.stripVTControlCharacters)(error.stack ?? message);
+        const location = error.location ?? spec;
+        if (!location)
+            return { message, details };
+        const file = normalizeFilePath(location.file);
+        const full = external_node_path_namespaceObject.posix.isAbsolute(file) || /^[A-Za-z]:\//.test(file)
+            ? file
+            : external_node_path_namespaceObject.posix.join(normalizeFilePath(report.config.rootDir), file);
+        const matches = this.options.trackedFiles.filter(f => full === f || full.endsWith('/' + f));
+        const path = matches.sort((a, b) => b.length - a.length)[0];
+        return { message, details, path, line: location.line };
+    }
+}
+
 ;// CONCATENATED MODULE: ./lib/parsers/rspec-json/rspec-json-parser.js
 
 class RspecJsonParser {
@@ -62583,6 +62663,7 @@ const sanitizeJSONContentString = (fileContentRaw) => {
 
 
 
+
 async function main() {
     try {
         const testReporter = new TestReporter();
@@ -62822,6 +62903,8 @@ class TestReporter {
                 return new MochaJsonParser(options);
             case 'phpunit-junit':
                 return new PhpunitJunitParser(options);
+            case 'playwright-json':
+                return new PlaywrightJsonParser(options);
             case 'python-xunit':
                 return new PythonXunitParser(options);
             case 'rspec-json':
