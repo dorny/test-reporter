@@ -18,7 +18,7 @@ This [Github Action](https://github.com/features/actions) displays test results 
 - Flutter / [test](https://pub.dev/packages/test)
 - Go / [go test](https://pkg.go.dev/testing)
 - Java / [JUnit](https://junit.org/)
-- JavaScript / [JEST](https://jestjs.io/) / [Mocha](https://mochajs.org/) / [Karma](https://karma-runner.github.io/)
+- JavaScript / [JEST](https://jestjs.io/) / [Mocha](https://mochajs.org/) / [Playwright](https://playwright.dev/) / [Karma](https://karma-runner.github.io/)
 - Python / [pytest](https://docs.pytest.org/en/stable/) / [unittest](https://docs.python.org/3/library/unittest.html)
 - PHP / [PHPUnit](https://phpunit.de/) / [Nette Tester](https://tester.nette.org/)
 - Ruby / [RSpec](https://rspec.info/)
@@ -150,6 +150,7 @@ jobs:
     #   jest-junit
     #   mocha-json
     #   phpunit-junit
+    #   playwright-json
     #   python-xunit
     #   rspec-json
     #   swift-xunit
@@ -419,6 +420,20 @@ For Mocha < v9.1, the command should look like this:
 Additionally, test processing might fail if any of your tests write anything on standard output.
 Before version [v9.1.0](https://github.com/mochajs/mocha/releases/tag/v9.1.0), Mocha doesn't have the option to store `json` output directly to the file, and we have to rely on redirecting its standard output ([mocha#4607](https://github.com/mochajs/mocha/pull/4607)).
 Please update Mocha to version [v9.1.0](https://github.com/mochajs/mocha/releases/tag/v9.1.0) or above if you encounter this issue.
+</details>
+
+<details>
+  <summary>playwright-json</summary>
+
+Generate a [Playwright JSON report](https://playwright.dev/docs/test-reporters#json-reporter) and set the action's `path` to `results.json`.
+
+```shell
+PLAYWRIGHT_JSON_OUTPUT_FILE=results.json npx playwright test --reporter=json
+```
+
+Each project gets one result per test, including the time spent on retries.
+Tests that recover on retry appear as `(flaky)` in the test list and count as passed unless the report sets `failOnFlakyTests`.
+Use `list-tests: all` to see recovered tests.
 </details>
 
 <details>
