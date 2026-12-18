@@ -28,6 +28,40 @@ describe('dart-json tests', () => {
     expect(result.result).toBe('success')
   })
 
+  it('reports a test file that fails to load as a failed test', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'flutter-json-load-error.json')
+    const outputPath = path.join(__dirname, '__outputs__', 'flutter-json-load-error.md')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const parser = new DartJsonParser({parseErrors: true, trackedFiles: []}, 'flutter')
+    const result = await parser.parse(filePath, fileContent)
+    expect(result).toMatchObject({result: 'failed', tests: 1, passed: 0, failed: 1})
+    expect(result).toMatchSnapshot()
+
+    const report = getReport([result])
+    fs.mkdirSync(path.dirname(outputPath), {recursive: true})
+    fs.writeFileSync(outputPath, report)
+  })
+
+  it.each([
+    ['error', true],
+    ['success', false]
+  ])('omits a loading test with result %s and hidden %s', async (result, hidden) => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'flutter-json-load-error.json')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs
+      .readFileSync(fixturePath, {encoding: 'utf8'})
+      .replace(
+        '"result":"error","skipped":false,"hidden":false',
+        `"result":"${result}","skipped":false,"hidden":${hidden}`
+      )
+
+    const parser = new DartJsonParser({parseErrors: true, trackedFiles: []}, 'flutter')
+    const run = await parser.parse(filePath, fileContent)
+    expect(run).toMatchObject({result: 'success', tests: 0, failed: 0})
+  })
+
   it('matches report snapshot', async () => {
     const opts: ParseOptions = {
       parseErrors: true,
