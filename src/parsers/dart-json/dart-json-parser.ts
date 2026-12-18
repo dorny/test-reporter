@@ -40,6 +40,7 @@ class TestRun {
 class TestSuite {
   constructor(readonly suite: Suite) {}
   readonly groups: {[id: number]: TestGroup} = {}
+  readonly loadingTests: TestCase[] = []
 }
 
 class TestGroup {
@@ -117,11 +118,14 @@ export class DartJsonParser implements TestParser {
         suites[evt.suite.id] = new TestSuite(evt.suite)
       } else if (isGroupEvent(evt)) {
         suites[evt.group.suiteID].groups[evt.group.id] = new TestGroup(evt.group)
-      } else if (isTestStartEvent(evt) && evt.test.url !== null) {
+      } else if (isTestStartEvent(evt)) {
         const test: TestCase = new TestCase(evt)
         const suite = suites[evt.test.suiteID]
-        const group = suite.groups[evt.test.groupIDs[evt.test.groupIDs.length - 1]]
-        group.tests.push(test)
+        if (evt.test.url === null) {
+          suite.loadingTests.push(test)
+        } else {
+          suite.groups[test.groupId].tests.push(test)
+        }
         tests[evt.test.id] = test
       } else if (isTestDoneEvent(evt) && tests[evt.testID]) {
         tests[evt.testID].testDone = evt
@@ -150,7 +154,7 @@ export class DartJsonParser implements TestParser {
     const groups = Object.values(suite.groups).filter(grp => grp.tests.length > 0)
     groups.sort((a, b) => (a.group.line ?? 0) - (b.group.line ?? 0))
 
-    return groups.map(group => {
+    const results = groups.map(group => {
       group.tests.sort((a, b) => (a.testStart.test.line ?? 0) - (b.testStart.test.line ?? 0))
       const tests = group.tests
         .filter(tc => !tc.testDone?.hidden)
@@ -164,6 +168,14 @@ export class DartJsonParser implements TestParser {
         })
       return new TestGroupResult(group.group.name, tests)
     })
+
+    const loadingFailures = suite.loadingTests
+      .filter(tc => tc.result === 'failed' && tc.testDone?.hidden === false)
+      .map(tc => new TestCaseResult(tc.testStart.test.name, 'failed', tc.time, this.getError(suite, tc)))
+    if (loadingFailures.length > 0) {
+      results.push(new TestGroupResult(null, loadingFailures))
+    }
+    return results
   }
 
   private getError(testSuite: TestSuite, test: TestCase): TestCaseError | undefined {
