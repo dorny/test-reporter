@@ -61507,7 +61507,8 @@ class MochaJsonParser {
     getTestRunResult(resultsPath, mocha) {
         const suitesMap = {};
         const getSuite = (test) => {
-            const path = this.getRelativePath(test.file);
+            // A failed root hook or an error outside any test has no file
+            const path = test.file ? this.getRelativePath(test.file) : resultsPath;
             return suitesMap[path] ?? (suitesMap[path] = new TestSuiteResult(path, []));
         };
         for (const test of mocha.passes) {
@@ -61863,6 +61864,16 @@ class RspecJsonParser {
             }
             else if (test.status === 'pending') {
                 this.processTest(suite, test, 'skipped');
+            }
+        }
+        // A spec file that fails to load, or a failing before/after(:context) hook, is reported only in messages
+        if (rspec.summary.errors_outside_of_examples_count > 0) {
+            const errors = (rspec.messages ?? []).filter(m => m.includes('An error occurred'));
+            for (const message of errors.length > 0 ? errors : [rspec.summary_line]) {
+                const path = /\.\/\S+?\.rb/.exec(message)?.[0] ?? resultsPath;
+                const suite = suitesMap[path] ?? (suitesMap[path] = new TestSuiteResult(path, []));
+                const title = message.trim().split('\n')[0];
+                suite.groups.push(new TestGroupResult(null, [new TestCaseResult(title, 'failed', 0, { message, details: message })]));
             }
         }
         const suites = Object.values(suitesMap);
