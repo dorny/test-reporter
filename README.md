@@ -196,6 +196,12 @@ jobs:
     # Must be less or equal to 50.
     max-annotations: '10'
 
+    # Prefer inline failures on added PR lines when the annotation limit is exceeded.
+    # Requires contents: read for one comparison of the event base and head SHAs.
+    # Missing patches receive no priority. Comparisons with 300 or more files,
+    # unavailable comparisons and non-PR events preserve the original order.
+    prioritize-changed-lines: 'false'
+
     # Set action as failed if test report contains any failed test
     fail-on-error: 'true'
 

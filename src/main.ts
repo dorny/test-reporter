@@ -12,7 +12,7 @@ import {LocalFileProvider} from './input-providers/local-file-provider.js'
 import {FileContent} from './input-providers/input-provider.js'
 import {ParseOptions, TestParser} from './test-parser.js'
 import {TestRunResult} from './test-results.js'
-import {getAnnotations} from './report/get-annotations.js'
+import {getAnnotations, type ReviewFile} from './report/get-annotations.js'
 import {getReport} from './report/get-report.js'
 
 import {DartJsonParser} from './parsers/dart-json/dart-json-parser.js'
@@ -65,6 +65,26 @@ class TestReporter {
   readonly token = core.getInput('token', {required: true})
   readonly octokit: InstanceType<typeof GitHub>
   readonly context = getCheckRunContext()
+  private reviewFiles?: ReviewFile[]
+
+  private async getReviewFiles(): Promise<ReviewFile[]> {
+    const pr = github.context.payload.pull_request
+    if (!pr?.base?.sha || !pr.head?.sha || core.getInput('prioritize-changed-lines') !== 'true') return []
+    if (!this.reviewFiles) {
+      try {
+        const {data} = await this.octokit.rest.repos.compareCommitsWithBasehead({
+          ...github.context.repo,
+          basehead: pr.base.sha + '...' + pr.head.sha,
+          per_page: 1
+        })
+        this.reviewFiles = data.files && data.files.length < 300 ? data.files : []
+      } catch {
+        core.warning('Could not compare PR revisions, keeping annotation order')
+        this.reviewFiles = []
+      }
+    }
+    return this.reviewFiles
+  }
 
   constructor() {
     // Retry 5xx and 429 responses with the plugin defaults (#246).
@@ -263,7 +283,8 @@ class TestReporter {
       })
 
       core.info('Creating annotations')
-      const annotations = getAnnotations(results, this.maxAnnotations)
+      const reviewFiles = this.maxAnnotations > 0 && failed > this.maxAnnotations ? await this.getReviewFiles() : []
+      const annotations = getAnnotations(results, this.maxAnnotations, reviewFiles)
       this.writeSummaryFile(summary)
 
       const isFailed = this.failOnError && results.some(tr => tr.result === 'failed')

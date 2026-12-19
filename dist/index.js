@@ -59846,6 +59846,51 @@ class LocalFileProvider {
     }
 }
 
+;// CONCATENATED MODULE: ./node_modules/@mattbusel/throng-review/coordinates.mjs
+/**
+ * Iterate actual rows of a single-file unified patch, including partial host API hunks.
+ * The iterator does not assert completeness or validate the patch against a commit.
+ */
+function* patchCoordinates(patch) {
+  if (typeof patch !== 'string') throw new TypeError('expected a file patch')
+  let left = 0, right = 0, oldLine = 0, newLine = 0
+  let cursor = 0
+  while (cursor < patch.length) {
+    const end = patch.indexOf('\n', cursor)
+    const row = patch.slice(cursor, end === -1 ? patch.length : end).replace(/\r$/, '')
+    cursor = end === -1 ? patch.length : end + 1
+    if (row.startsWith('@@')) {
+      left = right = 0
+      const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(row)
+      if (!h) continue
+      oldLine = Number(h[1])
+      newLine = Number(h[3])
+      left = Number(h[2] ?? 1)
+      right = Number(h[4] ?? 1)
+      if ((left && !oldLine) || (right && !newLine) ||
+          !Number.isSafeInteger(oldLine + left) || !Number.isSafeInteger(newLine + right)) {
+        left = right = 0
+      }
+      continue
+    }
+    if ((!left && !right) || row.startsWith('\\')) continue
+    if (row.startsWith('+') && right) {
+      right--
+      yield { type: 'added', oldLine: null, newLine: newLine++ }
+    } else if (row.startsWith('-') && left) {
+      left--
+      yield { type: 'removed', oldLine: oldLine++, newLine: null }
+    } else if ((row.startsWith(' ') || row === '') && left && right) {
+      // diff.suppressBlankEmpty drops the prefix on empty context lines.
+      left--
+      right--
+      yield { type: 'context', oldLine: oldLine++, newLine: newLine++ }
+    } else {
+      left = right = 0
+    }
+  }
+}
+
 ;// CONCATENATED MODULE: ./lib/utils/markdown-utils.js
 var Align;
 (function (Align) {
@@ -59912,7 +59957,8 @@ function getFirstNonEmptyLine(stackTrace) {
 ;// CONCATENATED MODULE: ./lib/report/get-annotations.js
 
 
-function getAnnotations(results, maxCount) {
+
+function getAnnotations(results, maxCount, files = []) {
     if (maxCount === 0) {
         return [];
     }
@@ -59949,6 +59995,23 @@ function getAnnotations(results, maxCount) {
                 }
             }
         }
+    }
+    if (errors.length > maxCount && files.length) {
+        const paths = new Set(errors.map(e => e.path));
+        const added = new Map();
+        for (const file of files) {
+            if (!file.patch || !paths.has(file.filename))
+                continue;
+            const lines = new Set();
+            for (const row of patchCoordinates(file.patch)) {
+                if (row.type === 'added')
+                    lines.add(row.newLine);
+            }
+            if (lines.size === file.additions)
+                added.set(file.filename, lines);
+        }
+        const priority = (e) => (added.get(e.path)?.has(e.line) ? 1 : 0);
+        errors.sort((a, b) => priority(b) - priority(a));
     }
     // Limit number of created annotations
     errors.splice(maxCount);
@@ -62617,6 +62680,27 @@ class TestReporter {
     token = getInput('token', { required: true });
     octokit;
     context = getCheckRunContext();
+    reviewFiles;
+    async getReviewFiles() {
+        const pr = github_context.payload.pull_request;
+        if (!pr?.base?.sha || !pr.head?.sha || getInput('prioritize-changed-lines') !== 'true')
+            return [];
+        if (!this.reviewFiles) {
+            try {
+                const { data } = await this.octokit.rest.repos.compareCommitsWithBasehead({
+                    ...github_context.repo,
+                    basehead: pr.base.sha + '...' + pr.head.sha,
+                    per_page: 1
+                });
+                this.reviewFiles = data.files && data.files.length < 300 ? data.files : [];
+            }
+            catch {
+                warning('Could not compare PR revisions, keeping annotation order');
+                this.reviewFiles = [];
+            }
+        }
+        return this.reviewFiles;
+    }
     constructor() {
         // Retry 5xx and 429 responses with the plugin defaults (#246).
         this.octokit = getOctokit(this.token, {}, retry);
@@ -62770,7 +62854,8 @@ class TestReporter {
                 collapsed
             });
             info('Creating annotations');
-            const annotations = getAnnotations(results, this.maxAnnotations);
+            const reviewFiles = this.maxAnnotations > 0 && failed > this.maxAnnotations ? await this.getReviewFiles() : [];
+            const annotations = getAnnotations(results, this.maxAnnotations, reviewFiles);
             this.writeSummaryFile(summary);
             const isFailed = this.failOnError && results.some(tr => tr.result === 'failed');
             const conclusion = isFailed ? 'failure' : 'success';

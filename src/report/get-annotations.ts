@@ -1,3 +1,4 @@
+import {patchCoordinates} from '@mattbusel/throng-review/coordinates'
 import {ellipsis, fixEol} from '../utils/markdown-utils.js'
 import {TestRunResult} from '../test-results.js'
 import {getFirstNonEmptyLine} from '../utils/parse-utils.js'
@@ -24,7 +25,9 @@ interface TestError {
   details: string
 }
 
-export function getAnnotations(results: TestRunResult[], maxCount: number): Annotation[] {
+export type ReviewFile = {filename: string; patch?: string; additions: number}
+
+export function getAnnotations(results: TestRunResult[], maxCount: number, files: ReviewFile[] = []): Annotation[] {
   if (maxCount === 0) {
     return []
   }
@@ -63,6 +66,21 @@ export function getAnnotations(results: TestRunResult[], maxCount: number): Anno
         }
       }
     }
+  }
+
+  if (errors.length > maxCount && files.length) {
+    const paths = new Set(errors.map(e => e.path))
+    const added = new Map<string, Set<number>>()
+    for (const file of files) {
+      if (!file.patch || !paths.has(file.filename)) continue
+      const lines = new Set<number>()
+      for (const row of patchCoordinates(file.patch)) {
+        if (row.type === 'added') lines.add(row.newLine)
+      }
+      if (lines.size === file.additions) added.set(file.filename, lines)
+    }
+    const priority = (e: TestError) => (added.get(e.path)?.has(e.line) ? 1 : 0)
+    errors.sort((a, b) => priority(b) - priority(a))
   }
 
   // Limit number of created annotations

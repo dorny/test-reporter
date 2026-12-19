@@ -69,6 +69,10 @@ inputs:
       Must be less or equal to 50.
     required: false
     default: '10'
+  prioritize-changed-lines:
+    description: Prefer annotations on added PR lines when failures exceed max-annotations.
+    required: false
+    default: 'false'
   fail-on-error:
     description: Set this action as failed if test report contain any failed test
     required: false
