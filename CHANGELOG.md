@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+* Fix: Render very large reports without exceeding the maximum call stack size https://github.com/dorny/test-reporter/pull/813
+
 ## 3.3.1
 
 ### Fixes
