@@ -29,7 +29,15 @@ export class JavaJunitParser implements TestParser {
   }
 
   async parse(filePath: string, content: string): Promise<TestRunResult> {
+    if (content.trim().length === 0) {
+      return new TestRunResult(filePath, [])
+    }
+
     const reportOrSuite = await this.getJunitReport(filePath, content)
+    if (!reportOrSuite || typeof reportOrSuite !== 'object') {
+      return new TestRunResult(filePath, [])
+    }
+
     const isReport = (reportOrSuite as JunitReport).testsuites !== undefined
 
     // XML might contain:
@@ -41,9 +49,15 @@ export class JavaJunitParser implements TestParser {
     } else {
       // Make it behave the same way as if suite was inside <testsuites> root node
       const suite = (reportOrSuite as SingleSuiteReport).testsuite
+      if (suite === undefined) {
+        throw new Error(`Invalid XML at ${filePath}: expected <testsuites> or <testsuite> root element`)
+      }
+      if (typeof suite !== 'object' || suite === null) {
+        return new TestRunResult(filePath, [])
+      }
       ju = {
         testsuites: {
-          $: {time: suite.$.time},
+          $: {time: suite.$?.time ?? ''},
           testsuite: [suite]
         }
       }
@@ -61,6 +75,10 @@ export class JavaJunitParser implements TestParser {
   }
 
   private getTestRunResult(filePath: string, junit: JunitReport): TestRunResult {
+    if (!junit.testsuites || typeof junit.testsuites !== 'object') {
+      return new TestRunResult(filePath, [])
+    }
+
     const suites: TestSuiteResult[] = []
     this.collectSuites(suites, junit.testsuites.testsuite ?? [])
 
