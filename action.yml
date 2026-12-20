@@ -27,6 +27,7 @@ inputs:
         - dart-json
         - dotnet-nunit
         - dotnet-trx
+        - dotnet-xunit
         - flutter-json
         - golang-json
         - java-junit
