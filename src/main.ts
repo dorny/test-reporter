@@ -10,6 +10,7 @@ import {join} from 'node:path'
 import {ArtifactProvider} from './input-providers/artifact-provider.js'
 import {LocalFileProvider} from './input-providers/local-file-provider.js'
 import {FileContent} from './input-providers/input-provider.js'
+import {partitionEmptyReports} from './utils/report-files.js'
 import {ParseOptions, TestParser} from './test-parser.js'
 import {TestRunResult} from './test-results.js'
 import {getAnnotations} from './report/get-annotations.js'
@@ -179,9 +180,17 @@ class TestReporter {
       return []
     }
 
+    const {nonEmpty, empty} = partitionEmptyReports(files)
+    for (const file of empty) {
+      core.warning(`Skipping empty test report file ${file}`)
+    }
+    if (nonEmpty.length === 0) {
+      return []
+    }
+
     core.info(`Processing test results for check run ${name}`)
     const results: TestRunResult[] = []
-    for (const {file, content} of files) {
+    for (const {file, content} of nonEmpty) {
       try {
         const tr = await parser.parse(file, content)
         results.push(tr)
