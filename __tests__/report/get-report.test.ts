@@ -1,4 +1,13 @@
-import {DEFAULT_OPTIONS, getBadge, getReport, ReportOptions} from '../../src/report/get-report.js'
+import {
+  DEFAULT_OPTIONS,
+  getBadge,
+  getByteLength,
+  getReport,
+  MAX_ACTIONS_SUMMARY_LENGTH,
+  MAX_REPORT_LENGTH,
+  ReportOptions,
+  trimReport
+} from '../../src/report/get-report.js'
 import {TestCaseResult, TestGroupResult, TestRunResult, TestSuiteResult} from '../../src/test-results.js'
 
 describe('getBadge', () => {
@@ -362,6 +371,121 @@ describe('getReport', () => {
 
       expect(report).toContain('failing-file-1.spec.ts')
       expect(report).toContain('failing-file-2.spec.ts')
+    })
+  })
+
+  describe('size limits and trimming (#654)', () => {
+    it('does not trim small reports', () => {
+      const results = [createTestResult('small.spec.ts', 3, 1, 0)]
+      const report = getReport(results, DEFAULT_OPTIONS, '3 passed, 1 failed and 0 skipped ')
+      expect(report).not.toContain('has been trimmed**')
+      expect(getByteLength(report)).toBeLessThan(MAX_ACTIONS_SUMMARY_LENGTH)
+    })
+
+    it('keeps reports just below and at the size limit within budget', () => {
+      const options: ReportOptions = {...DEFAULT_OPTIONS, useActionsSummary: false}
+      const exactLine = 'a'.repeat(MAX_REPORT_LENGTH)
+      // At exact limit without reserved bytes: fits without trimming
+      expect(getByteLength(exactLine)).toBe(MAX_REPORT_LENGTH)
+
+      // With reservedBytes > 0, trimming enforces the remaining budget strictly
+      const lines = Array.from({length: 1000}, () => 'x'.repeat(100))
+      const trimmed = trimReport(lines, options, 500)
+      expect(trimmed).toContain('has been trimmed**')
+      expect(getByteLength(trimmed)).toBeLessThanOrEqual(MAX_REPORT_LENGTH - 500)
+    })
+
+    it('trims reports exceeding check-run and actions-summary limits including shortSummary and reservedBytes', () => {
+      const testCases: TestCaseResult[] = []
+      const longName = 'failing-test-case-with-descriptive-name-'.repeat(4)
+      for (let i = 0; i < 6000; i++) {
+        testCases.push(
+          new TestCaseResult(`${longName}-${i}`, 'failed', 10, {
+            message: 'Expected true to be false',
+            details: 'AssertionError: Expected true to be false'
+          })
+        )
+      }
+      const results = [
+        new TestRunResult('huge-report.trx', [
+          new TestSuiteResult('Suite A', [new TestGroupResult('Group 1', testCases.slice(0, 3000))]),
+          new TestSuiteResult('Suite B', [new TestGroupResult('Group 2', testCases.slice(3000))])
+        ])
+      ]
+      const shortSummary = '0 passed, 6000 failed and 0 skipped '
+
+      // Check run limit (65535 bytes)
+      const checkRunReport = getReport(results, {...DEFAULT_OPTIONS, useActionsSummary: false}, shortSummary)
+      expect(checkRunReport).toContain('has been trimmed**')
+      expect(checkRunReport).toContain(`## ${shortSummary}`)
+      expect(getByteLength(checkRunReport)).toBeLessThanOrEqual(MAX_REPORT_LENGTH)
+
+      // Actions summary limit (1048576 bytes) with reserved bytes for existing summary + trailing EOL
+      const reservedBytes = 200000
+      const actionsReport = getReport(
+        results,
+        {...DEFAULT_OPTIONS, useActionsSummary: true},
+        shortSummary,
+        reservedBytes
+      )
+      expect(actionsReport).toContain('has been trimmed**')
+      expect(actionsReport).toContain(`## ${shortSummary}`)
+      expect(getByteLength(actionsReport)).toBeLessThanOrEqual(MAX_ACTIONS_SUMMARY_LENGTH - reservedBytes)
+    })
+
+    it('accurately counts multibyte UTF-8 characters when trimming', () => {
+      // Each emoji is 4 bytes in UTF-8, each CJK char is 3 bytes
+      const multibyteLine = '❌ テスト失敗🔥'.repeat(10)
+      const lines = Array.from({length: 500}, () => multibyteLine)
+      const options: ReportOptions = {...DEFAULT_OPTIONS, useActionsSummary: false}
+
+      const trimmed = trimReport(lines, options, 100)
+      expect(trimmed).toContain('has been trimmed**')
+      expect(getByteLength(trimmed)).toBeLessThanOrEqual(MAX_REPORT_LENGTH - 100)
+    })
+
+    it('closes open code blocks and details tags when trimming so markdown remains valid', () => {
+      const options: ReportOptions = {
+        ...DEFAULT_OPTIONS,
+        useActionsSummary: false,
+        collapsed: 'always'
+      }
+      const testCases = Array.from(
+        {length: 1200},
+        (_, i) => new TestCaseResult(`failing-test-with-a-very-long-name-${i}-${'x'.repeat(60)}`, 'failed', 10)
+      )
+      const results = [
+        new TestRunResult('collapsed.xml', [new TestSuiteResult('Suite', [new TestGroupResult('Group', testCases)])])
+      ]
+
+      const report = getReport(results, options, '0 passed, 1200 failed and 0 skipped ')
+      expect(report).toContain('has been trimmed**')
+      expect(getByteLength(report)).toBeLessThanOrEqual(MAX_REPORT_LENGTH)
+
+      // Code fences must be balanced (even number of ```)
+      const fenceCount = report.split('\n').filter(line => line === '```').length
+      expect(fenceCount % 2).toBe(0)
+
+      // Open <details> must be closed with </details> followed by a blank line before the bold trim notice
+      expect(report).toContain('<details><summary>Expand for details</summary>')
+      expect(report).toContain('</details>\n\n**Report exceeded GitHub limit')
+    })
+
+    it('never splits a Markdown table mid-row when trimming', () => {
+      const tableBlock = ['|Col1|Col2|', '|:--|:--|', '|row1|val1|', '|row2|val2|'].join('\n')
+      const lines = ['# Header', tableBlock, 'x'.repeat(MAX_REPORT_LENGTH)]
+      const options: ReportOptions = {...DEFAULT_OPTIONS, useActionsSummary: false}
+
+      const trimmed = trimReport(lines, options)
+      expect(trimmed).toContain('|row1|val1|\n|row2|val2|')
+      expect(getByteLength(trimmed)).toBeLessThanOrEqual(MAX_REPORT_LENGTH)
+    })
+
+    it('returns empty string when reservedBytes leaves no room for even the trim notice', () => {
+      const lines = ['line 1', 'line 2']
+      const options: ReportOptions = {...DEFAULT_OPTIONS, useActionsSummary: false}
+      const trimmed = trimReport(lines, options, MAX_REPORT_LENGTH - 10)
+      expect(trimmed).toBe('')
     })
   })
 })

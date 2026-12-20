@@ -5,8 +5,8 @@ import {DEFAULT_LOCALE} from '../utils/node-utils.js'
 import {getFirstNonEmptyLine} from '../utils/parse-utils.js'
 import {slug} from '../utils/slugger.js'
 
-const MAX_REPORT_LENGTH = 65535
-const MAX_ACTIONS_SUMMARY_LENGTH = 1048576
+export const MAX_REPORT_LENGTH = 65535
+export const MAX_ACTIONS_SUMMARY_LENGTH = 1048576
 
 export interface ReportOptions {
   name: string
@@ -39,15 +39,18 @@ export const DEFAULT_OPTIONS: ReportOptions = {
 export function getReport(
   results: TestRunResult[],
   options: ReportOptions = DEFAULT_OPTIONS,
-  shortSummary = ''
+  shortSummary = '',
+  reservedBytes = 0
 ): string {
   applySort(results)
+
+  const maxAllowedBytes = Math.max(0, getMaxReportLength(options) - Math.max(0, reservedBytes))
 
   const opts = {...options}
   let lines = renderReport(results, opts, shortSummary)
   let report = lines.join('\n')
 
-  if (getByteLength(report) <= getMaxReportLength(options)) {
+  if (getByteLength(report) <= maxAllowedBytes) {
     return report
   }
 
@@ -56,45 +59,68 @@ export function getReport(
     opts.listTests = 'failed'
     lines = renderReport(results, opts, shortSummary)
     report = lines.join('\n')
-    if (getByteLength(report) <= getMaxReportLength(options)) {
+    if (getByteLength(report) <= maxAllowedBytes) {
       return report
     }
   }
 
   core.warning(`Test report summary exceeded limit of ${getMaxReportLength(options)} bytes and will be trimmed`)
-  return trimReport(lines, options)
+  return trimReport(lines, options, reservedBytes)
 }
 
 function getMaxReportLength(options: ReportOptions = DEFAULT_OPTIONS): number {
   return options.useActionsSummary ? MAX_ACTIONS_SUMMARY_LENGTH : MAX_REPORT_LENGTH
 }
 
-function trimReport(lines: string[], options: ReportOptions): string {
+export function trimReport(lines: string[], options: ReportOptions = DEFAULT_OPTIONS, reservedBytes = 0): string {
+  const limit = getMaxReportLength(options)
+  const maxAllowedBytes = Math.max(0, limit - Math.max(0, reservedBytes))
   const closingBlock = '```'
-  const errorMsg = `**Report exceeded GitHub limit of ${getMaxReportLength(options)} bytes and has been trimmed**`
-  const maxErrorMsgLength = closingBlock.length + errorMsg.length + 2
-  const maxReportLength = getMaxReportLength(options) - maxErrorMsgLength
+  const closingDetails = '</details>'
+  const errorMsg = `**Report exceeded GitHub limit of ${limit} bytes and has been trimmed**`
+  const errorMsgBytes = getByteLength(errorMsg)
+
+  if (maxAllowedBytes < errorMsgBytes) {
+    return ''
+  }
 
   let reportLength = 0
   let codeBlock = false
+  let detailsOpen = false
   let endLineIndex = 0
   for (endLineIndex = 0; endLineIndex < lines.length; endLineIndex++) {
     const line = lines[endLineIndex]
     const lineLength = getByteLength(line)
+    const nextBodyBytes = endLineIndex === 0 ? lineLength : reportLength + 1 + lineLength
 
-    reportLength += lineLength + 1
-    if (reportLength > maxReportLength) {
+    const nextCodeBlock: boolean = line === closingBlock ? !codeBlock : codeBlock
+    const nextDetailsOpen: boolean = line.startsWith('<details>') ? true : line === closingDetails ? false : detailsOpen
+
+    let suffixBytes = 1 + errorMsgBytes
+    if (nextCodeBlock) {
+      suffixBytes += 1 + getByteLength(closingBlock)
+    }
+    if (nextDetailsOpen) {
+      // Reserve space for `</details>` plus a blank line so following Markdown renders outside the HTML block
+      suffixBytes += 2 + getByteLength(closingDetails)
+    }
+
+    if (nextBodyBytes + suffixBytes > maxAllowedBytes) {
       break
     }
 
-    if (line === '```') {
-      codeBlock = !codeBlock
-    }
+    reportLength = nextBodyBytes
+    codeBlock = nextCodeBlock
+    detailsOpen = nextDetailsOpen
   }
 
   const reportLines = lines.slice(0, endLineIndex)
   if (codeBlock) {
-    reportLines.push('```')
+    reportLines.push(closingBlock)
+  }
+  if (detailsOpen) {
+    reportLines.push(closingDetails)
+    reportLines.push('')
   }
   reportLines.push(errorMsg)
   return reportLines.join('\n')
@@ -107,7 +133,7 @@ function applySort(results: TestRunResult[]): void {
   }
 }
 
-function getByteLength(text: string): number {
+export function getByteLength(text: string): number {
   return Buffer.byteLength(text, 'utf8')
 }
 

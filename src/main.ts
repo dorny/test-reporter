@@ -30,7 +30,7 @@ import {NetteTesterJunitParser} from './parsers/tester-junit/tester-junit-parser
 import {normalizeDirPath, normalizeFilePath} from './utils/path-utils.js'
 import {getCheckRunContext} from './utils/github-utils.js'
 import {retryOnNotFound} from './utils/retry-utils.js'
-import {appendSummary} from './utils/summary-utils.js'
+import {appendSummary, getExistingSummaryByteLength, SUMMARY_TRAILING_BYTES} from './utils/summary-utils.js'
 import {UnrealJsonParser} from './parsers/unreal-engine/unreal-json-parser.js'
 
 async function main(): Promise<void> {
@@ -210,6 +210,7 @@ class TestReporter {
 
     let baseUrl = ''
     if (this.useActionsSummary) {
+      const reservedBytes = getExistingSummaryByteLength() + SUMMARY_TRAILING_BYTES
       const summary = getReport(
         results,
         {
@@ -225,13 +226,18 @@ class TestReporter {
           reportTitle,
           collapsed
         },
-        shortSummary
+        shortSummary,
+        reservedBytes
       )
 
       core.info('Summary content:')
       core.info(summary)
       this.writeSummaryFile(summary)
-      await appendSummary(summary)
+      if (summary.length > 0) {
+        await appendSummary(summary)
+      } else {
+        core.warning('Skipping writing to Actions summary because no space remains within the GitHub summary limit')
+      }
     } else {
       core.info(`Creating check run ${name}`)
       const createResp = await this.octokit.rest.checks.create({
