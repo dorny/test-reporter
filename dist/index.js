@@ -59889,6 +59889,26 @@ class LocalFileProvider {
     }
 }
 
+;// ./lib/utils/report-files.js
+/**
+ * Splits report files into those with content and those that are empty.
+ * A file counts as empty when it is zero bytes long or contains only whitespace,
+ * which happens when a test runner crashes before it writes any results.
+ */
+function partitionEmptyReports(files) {
+    const nonEmpty = [];
+    const empty = [];
+    for (const f of files) {
+        if (f.content.trim().length === 0) {
+            empty.push(f.file);
+        }
+        else {
+            nonEmpty.push(f);
+        }
+    }
+    return { nonEmpty, empty };
+}
+
 ;// ./lib/utils/markdown-utils.js
 var Align;
 (function (Align) {
@@ -62653,6 +62673,7 @@ const sanitizeJSONContentString = (fileContentRaw) => {
 
 
 
+
 async function main() {
     try {
         const testReporter = new TestReporter();
@@ -62774,9 +62795,16 @@ class TestReporter {
             warning(`No file matches path ${this.path}`);
             return [];
         }
+        const { nonEmpty, empty } = partitionEmptyReports(files);
+        for (const file of empty) {
+            warning(`Skipping empty test report file ${file}`);
+        }
+        if (nonEmpty.length === 0) {
+            return [];
+        }
         info(`Processing test results for check run ${name}`);
         const results = [];
-        for (const { file, content } of files) {
+        for (const { file, content } of nonEmpty) {
             try {
                 const tr = await parser.parse(file, content);
                 results.push(tr);
