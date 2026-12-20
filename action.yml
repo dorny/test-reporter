@@ -34,6 +34,7 @@ inputs:
         - mocha-json
         - tester-junit
         - phpunit-junit
+        - playwright-json
         - python-xunit
         - rspec-json
         - swift-xunit
