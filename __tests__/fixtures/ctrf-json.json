@@ -1,0 +1,70 @@
+{
+  "reportFormat": "CTRF",
+  "specVersion": "0.3.0",
+  "reportId": "550e8400-e29b-41d4-a716-446655440000",
+  "timestamp": "2026-12-16T10:00:00.000Z",
+  "results": {
+    "tool": {
+      "name": "playwright",
+      "version": "1.50.0"
+    },
+    "summary": {
+      "tests": 5,
+      "passed": 2,
+      "failed": 1,
+      "pending": 1,
+      "skipped": 1,
+      "other": 0,
+      "start": 1706644023000,
+      "stop": 1706644024500
+    },
+    "environment": {
+      "appName": "example-app",
+      "osPlatform": "linux"
+    },
+    "tests": [
+      {
+        "name": "should login with valid credentials",
+        "status": "passed",
+        "duration": 240,
+        "suite": ["Authentication", "Login"],
+        "filePath": "tests/auth.spec.ts",
+        "line": 12
+      },
+      {
+        "name": "should reject expired token",
+        "status": "failed",
+        "duration": 310,
+        "suite": ["Authentication", "Login"],
+        "filePath": "tests/auth.spec.ts",
+        "line": 28,
+        "message": "Expected status 401, received 200",
+        "trace": "Error: Expected status 401, received 200\n    at Object.<anonymous> (/workspace/tests/auth.spec.ts:28:15)"
+      },
+      {
+        "name": "should support SSO redirect",
+        "status": "skipped",
+        "duration": 0,
+        "suite": ["Authentication", "SSO"],
+        "filePath": "tests/auth.spec.ts",
+        "line": 44
+      },
+      {
+        "name": "should rotate refresh tokens",
+        "status": "pending",
+        "duration": 0,
+        "suite": ["Authentication", "Tokens"],
+        "filePath": "tests/auth.spec.ts",
+        "line": 55
+      },
+      {
+        "name": "should render dashboard widgets",
+        "status": "passed",
+        "duration": 180,
+        "suite": "Dashboard",
+        "filePath": "tests/dashboard.spec.ts",
+        "line": 9
+      }
+    ]
+  }
+}
