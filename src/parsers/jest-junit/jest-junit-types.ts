@@ -2,35 +2,41 @@ export interface JunitReport {
   testsuites: TestSuites
 }
 
+export interface SingleSuiteReport {
+  testsuite: TestSuite
+}
+
 export interface TestSuites {
-  $: {
-    time: string
+  $?: {
+    name?: string
+    time?: string
   }
   testsuite?: TestSuite[]
 }
 
 export interface TestSuite {
-  $: {
-    name: string
-    tests: string
-    errors: string
-    failures: string
-    skipped: string
-    time: string
+  $?: {
+    name?: string
+    tests?: string
+    errors?: string
+    failures?: string
+    skipped?: string
+    time?: string
     timestamp?: Date
   }
+  testsuite?: TestSuite[]
   testcase?: TestCase[]
 }
 
 export interface TestCase {
-  $: {
-    classname: string
+  $?: {
+    classname?: string
     file?: string
-    name: string
-    time: string
+    name?: string
+    time?: string
   }
   failure?: (string | Failure)[]
-  skipped?: string[]
+  skipped?: (string | Record<string, unknown>)[]
   error?: (string | Failure)[]
 }
 
