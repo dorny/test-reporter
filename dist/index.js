@@ -60564,6 +60564,7 @@ class TestSuite {
         this.suite = suite;
     }
     groups = {};
+    loadingTests = [];
 }
 class TestGroup {
     group;
@@ -60639,11 +60640,15 @@ class DartJsonParser {
             else if (isGroupEvent(evt)) {
                 suites[evt.group.suiteID].groups[evt.group.id] = new TestGroup(evt.group);
             }
-            else if (isTestStartEvent(evt) && evt.test.url !== null) {
+            else if (isTestStartEvent(evt)) {
                 const test = new TestCase(evt);
                 const suite = suites[evt.test.suiteID];
-                const group = suite.groups[evt.test.groupIDs[evt.test.groupIDs.length - 1]];
-                group.tests.push(test);
+                if (evt.test.url === null) {
+                    suite.loadingTests.push(test);
+                }
+                else {
+                    suite.groups[test.groupId].tests.push(test);
+                }
                 tests[evt.test.id] = test;
             }
             else if (isTestDoneEvent(evt) && tests[evt.testID]) {
@@ -60671,7 +60676,7 @@ class DartJsonParser {
     getGroups(suite) {
         const groups = Object.values(suite.groups).filter(grp => grp.tests.length > 0);
         groups.sort((a, b) => (a.group.line ?? 0) - (b.group.line ?? 0));
-        return groups.map(group => {
+        const results = groups.map(group => {
             group.tests.sort((a, b) => (a.testStart.test.line ?? 0) - (b.testStart.test.line ?? 0));
             const tests = group.tests
                 .filter(tc => !tc.testDone?.hidden)
@@ -60684,6 +60689,13 @@ class DartJsonParser {
             });
             return new TestGroupResult(group.group.name, tests);
         });
+        const loadingFailures = suite.loadingTests
+            .filter(tc => tc.result === 'failed' && tc.testDone?.hidden === false)
+            .map(tc => new TestCaseResult(tc.testStart.test.name, 'failed', tc.time, this.getError(suite, tc)));
+        if (loadingFailures.length > 0) {
+            results.push(new TestGroupResult(null, loadingFailures));
+        }
+        return results;
     }
     getError(testSuite, test) {
         if (!this.options.parseErrors || !test.error) {
