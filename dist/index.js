@@ -59817,7 +59817,61 @@ function fixStdOutNullTermination() {
     info('');
 }
 
+;// CONCATENATED MODULE: ./lib/utils/path-utils.js
+function normalizeDirPath(path, addTrailingSlash) {
+    if (!path) {
+        return path;
+    }
+    path = normalizeFilePath(path);
+    if (addTrailingSlash && !path.endsWith('/')) {
+        path += '/';
+    }
+    return path;
+}
+function normalizeFilePath(path) {
+    if (!path) {
+        return path;
+    }
+    return path.trim().replace(/\\/g, '/');
+}
+const WINDOWS_DRIVE_PATH_RE = /^[A-Za-z]:\\/;
+/**
+ * Normalizes a glob pattern for `fast-glob` (which treats `\` as an escape character).
+ * Trims surrounding whitespace and converts backslashes to forward slashes when
+ * `replaceBackslashes` is enabled, when running on Windows, or when the pattern
+ * starts with a Windows drive-letter prefix (e.g. `D:\...`).
+ * Preserves POSIX backslash escapes on non-Windows platforms when `replaceBackslashes` is false.
+ */
+function normalizeGlobPattern(pattern, replaceBackslashes, platform = process.platform) {
+    const trimmed = pattern.trim();
+    if (!trimmed) {
+        return trimmed;
+    }
+    if (replaceBackslashes || platform === 'win32' || WINDOWS_DRIVE_PATH_RE.test(trimmed)) {
+        return trimmed.replace(/\\/g, '/');
+    }
+    return trimmed;
+}
+function getBasePath(path, trackedFiles) {
+    if (trackedFiles.includes(path)) {
+        return '';
+    }
+    let max = '';
+    for (const file of trackedFiles) {
+        if (path.endsWith(file) && file.length > max.length) {
+            max = file;
+        }
+    }
+    if (max === '') {
+        return undefined;
+    }
+    const base = path.substring(0, path.length - max.length);
+    return base;
+}
+
 ;// CONCATENATED MODULE: ./lib/input-providers/local-file-provider.js
+
+
 
 
 
@@ -59825,15 +59879,43 @@ function fixStdOutNullTermination() {
 class LocalFileProvider {
     name;
     pattern;
-    constructor(name, pattern) {
+    replaceBackslashes;
+    constructor(name, pattern, replaceBackslashes = false) {
         this.name = name;
         this.pattern = pattern;
+        this.replaceBackslashes = replaceBackslashes;
     }
     async load() {
         const result = [];
-        for (const pat of this.pattern) {
-            const paths = await out(pat, { dot: true });
+        const seen = new Set();
+        for (const rawPat of this.pattern) {
+            const trimmed = rawPat.trim();
+            if (!trimmed) {
+                continue;
+            }
+            const globPat = normalizeGlobPattern(trimmed, this.replaceBackslashes);
+            let paths = await out(globPat, { dot: true });
+            // Fall back to direct file lookup when an exact path contains glob metacharacters (e.g. parentheses or brackets)
+            if (paths.length === 0) {
+                const candidates = globPat !== trimmed ? [trimmed, globPat] : [trimmed];
+                for (const candidate of candidates) {
+                    try {
+                        if (external_fs_.statSync(candidate).isFile()) {
+                            paths = [candidate];
+                            break;
+                        }
+                    }
+                    catch {
+                        // Not a literal existing file; try next candidate
+                    }
+                }
+            }
             for (const file of paths) {
+                const resolved = external_path_.resolve(file);
+                if (seen.has(resolved)) {
+                    continue;
+                }
+                seen.add(resolved);
                 const bytes = await external_fs_.promises.readFile(file);
                 const content = decodeReportBytes(file, bytes);
                 result.push({ file, content });
@@ -59984,40 +60066,6 @@ function ident(text, prefix) {
         .split(/\n/g)
         .map(line => prefix + line)
         .join('\n');
-}
-
-;// CONCATENATED MODULE: ./lib/utils/path-utils.js
-function normalizeDirPath(path, addTrailingSlash) {
-    if (!path) {
-        return path;
-    }
-    path = normalizeFilePath(path);
-    if (addTrailingSlash && !path.endsWith('/')) {
-        path += '/';
-    }
-    return path;
-}
-function normalizeFilePath(path) {
-    if (!path) {
-        return path;
-    }
-    return path.trim().replace(/\\/g, '/');
-}
-function getBasePath(path, trackedFiles) {
-    if (trackedFiles.includes(path)) {
-        return '';
-    }
-    let max = '';
-    for (const file of trackedFiles) {
-        if (path.endsWith(file) && file.length > max.length) {
-            max = file;
-        }
-    }
-    if (max === '') {
-        return undefined;
-    }
-    const base = path.substring(0, path.length - max.length);
-    return base;
 }
 
 ;// CONCATENATED MODULE: ./lib/utils/node-utils.js
@@ -62647,13 +62695,16 @@ class TestReporter {
             process.chdir(this.workDirInput);
         }
         info(`Check runs will be created with SHA=${this.context.sha}`);
-        // Split path pattern by ',' and optionally convert all backslashes to forward slashes
-        // fast-glob (micromatch) always interprets backslashes as escape characters instead of directory separators
-        const pathsList = this.path.split(',');
-        const pattern = this.pathReplaceBackslashes ? pathsList.map(normalizeFilePath) : pathsList;
+        // Split path pattern by ',', trim whitespace, and convert Windows backslashes to forward slashes
+        // fast-glob (micromatch) interprets backslashes as escape characters instead of directory separators
+        const pathsList = this.path
+            .split(',')
+            .map(p => p.trim())
+            .filter(p => p.length > 0);
+        const pattern = pathsList.map(p => normalizeGlobPattern(p, this.pathReplaceBackslashes));
         const inputProvider = this.artifact
             ? new ArtifactProvider(this.octokit, this.artifact, this.name, pattern, this.context.sha, this.context.runId, this.token)
-            : new LocalFileProvider(this.name, pattern);
+            : new LocalFileProvider(this.name, pattern, this.pathReplaceBackslashes);
         const parseErrors = this.maxAnnotations > 0;
         const trackedFiles = parseErrors ? await inputProvider.listTrackedFiles() : [];
         const workDir = this.artifact ? undefined : normalizeDirPath(process.cwd(), true);
