@@ -18,7 +18,7 @@ This [Github Action](https://github.com/features/actions) displays test results 
 - Flutter / [test](https://pub.dev/packages/test)
 - Go / [go test](https://pkg.go.dev/testing)
 - Java / [JUnit](https://junit.org/)
-- JavaScript / [JEST](https://jestjs.io/) / [Mocha](https://mochajs.org/)
+- JavaScript / [JEST](https://jestjs.io/) / [Mocha](https://mochajs.org/) / [Karma](https://karma-runner.github.io/)
 - Python / [pytest](https://docs.pytest.org/en/stable/) / [unittest](https://docs.python.org/3/library/unittest.html)
 - PHP / [PHPUnit](https://phpunit.de/) / [Nette Tester](https://tester.nette.org/)
 - Ruby / [RSpec](https://rspec.info/)
@@ -42,7 +42,7 @@ on:
 permissions:
   contents: read
   actions: read
-  checks: write
+  checks: write                       # only needed with use-actions-summary: 'false'
 jobs:
   build-test:
     name: Build & Test
@@ -61,10 +61,9 @@ jobs:
           reporter: jest-junit        # Format of test results
 ```
 
-> [!NOTE]
-> The `checks: write` permission is only needed when `use-actions-summary` is set to `false`.
-> With the default `use-actions-summary: 'true'`, the report is written to the GitHub Actions job summary and no check run is created,
-> so `checks: write` can be omitted. This also works in workflows triggered by pull requests from forked repositories.
+By default (`use-actions-summary: 'true'`) the report is written to the job summary and no check run is created, so the `checks: write` permission is not needed.
+It's required only when you set `use-actions-summary: 'false'` to publish the report as a check run with annotations.
+This also means the default setup works in workflows triggered by pull requests from forked repositories.
 
 ## Recommended setup for public repositories
 
@@ -105,7 +104,7 @@ on:
 permissions:
   contents: read
   actions: read
-  checks: write
+  checks: write                           # only needed with use-actions-summary: 'false'
 jobs:
   report:
     runs-on: ubuntu-latest
@@ -170,6 +169,7 @@ jobs:
     # Allows you to generate reports for Actions Summary
     # https://github.blog/2022-05-09-supercharging-github-actions-with-job-summaries/
     # If enabled, no check run is created and the `checks: write` permission is not required.
+    # If disabled, a check run with annotations is created instead, which requires the `checks: write` permission.
     use-actions-summary: 'true'
     
     # Optionally specify a title (Heading level 1) for the report. Leading and trailing whitespace are ignored.
@@ -338,6 +338,20 @@ Support for [JUnit](https://Junit.org/) XML is experimental - should work but it
 To have code annotations working properly, it's required your directory structure matches the package name.
 This is due to the fact Java stack traces don't contain a full path to the source file.
 Some heuristic was necessary to figure out the mapping between the line in the stack trace and an actual source file.
+
+[Karma](https://karma-runner.github.io/) results written by [karma-junit-reporter](https://github.com/karma-runner/karma-junit-reporter) are processed with this format as well (`reporter: java-junit`):
+
+```js
+// karma.conf.js
+reporters: ['progress', 'junit'],
+junitReporter: {
+  outputDir: 'reports',
+  outputFile: 'karma-junit.xml',
+  useBrowserName: false
+}
+```
+
+Each browser becomes a test suite. Code annotations are not created for Karma, because the stack traces point to JavaScript files.
 </details>
 
 <details>

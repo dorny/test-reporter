@@ -12,7 +12,7 @@ export interface MochaJsonStats {
 export interface MochaJsonTest {
   title: string
   fullTitle: string
-  file: string
+  file?: string
   duration?: number
   err: MochaJsonTestError
 }

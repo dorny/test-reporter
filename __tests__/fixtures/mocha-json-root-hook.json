@@ -1,0 +1,27 @@
+{
+  "stats": {
+    "suites": 0,
+    "tests": 0,
+    "passes": 0,
+    "pending": 0,
+    "failures": 1,
+    "start": "2026-12-04T21:19:17.959Z",
+    "end": "2026-12-04T21:19:17.960Z",
+    "duration": 1
+  },
+  "tests": [],
+  "pending": [],
+  "failures": [
+    {
+      "title": "\"before all\" hook in \"{root}\"",
+      "fullTitle": "\"before all\" hook in \"{root}\"",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: global setup failed\n    at Context.<anonymous> (t2/root.spec.js:1:22)\n    at process.processImmediate (node:internal/timers:574:21)",
+        "message": "global setup failed"
+      }
+    }
+  ],
+  "passes": []
+}

@@ -28,6 +28,19 @@ describe('rspec-json tests', () => {
     expect(result.result).toBe('success')
   })
 
+  it('reports a spec file that fails to load as a failed test', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'rspec-json-load-error.json')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const parser = new RspecJsonParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse(filePath, fileContent)
+    expect(result.result).toBe('failed')
+    expect(result.failed).toBe(1)
+    expect(result.suites[0].name).toBe('./spec/broken_spec.rb')
+    expect(result.suites[0].groups[0].tests[0].error?.message).toContain('cannot load such file')
+  })
+
   it('report from ./reports/rspec-json test results matches snapshot', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'rspec-json.json')
     const outputPath = path.join(__dirname, '__outputs__', 'rspec-json.md')
@@ -62,7 +75,7 @@ describe('rspec-json tests', () => {
     const result = await parser.parse(filePath, fileContent)
     const report = getReport([result])
     // Report should have the badge as the first line
-    expect(report).toMatch(/^!\[Tests failed]/)
+    expect(report).toMatch(/^\[!\[Tests failed]/)
   })
 
   it.each([
@@ -87,7 +100,7 @@ describe('rspec-json tests', () => {
       reportTitle
     })
     // Report should have the badge as the first line
-    expect(report).toMatch(/^!\[Tests failed]/)
+    expect(report).toMatch(/^\[!\[Tests failed]/)
   })
 
   it('report includes a custom report title', async () => {

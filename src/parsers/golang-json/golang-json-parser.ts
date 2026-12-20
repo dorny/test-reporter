@@ -82,10 +82,8 @@ export class GolangJsonParser implements TestParser {
 
       const result: TestExecutionResult =
         lastEvent.Action === 'pass' ? 'success' : lastEvent.Action === 'skip' ? 'skipped' : 'failed'
-      if (lastEvent.Elapsed === undefined) {
-        throw new Error('missing elapsed on final test event')
-      }
-      const time: number = lastEvent.Elapsed * 1000
+      // A test stopped by -timeout or a crash has no final pass/fail event, so no Elapsed
+      const time: number = (lastEvent.Elapsed ?? 0) * 1000
 
       let error: TestCaseError | undefined = undefined
       if (result !== 'success') {
@@ -95,9 +93,9 @@ export class GolangJsonParser implements TestParser {
           // Go output prepends indentation to help group tests - remove it
           .map(o => o.replace(/^ {4}/, ''))
 
-        // First and last lines will be generic "test started" and "test finished" lines - remove them
+        // An interrupted test can end with a stack frame instead of a finish line.
         outputEvents.splice(0, 1)
-        outputEvents.splice(-1, 1)
+        if (lastEvent.Action !== 'output') outputEvents.splice(-1, 1)
 
         const details = outputEvents.join('')
         error = {
@@ -107,6 +105,34 @@ export class GolangJsonParser implements TestParser {
       }
 
       group.tests.push(new TestCaseResult(testName, result, time, error))
+    }
+
+    // A package can fail with no failed test: a build failure, or a panic in TestMain or init
+    for (const event of events) {
+      if (event.Test || event.Action !== 'fail') {
+        continue
+      }
+      let suite = suites.find(s => s.name === event.Package)
+      if (suite?.result === 'failed') {
+        continue
+      }
+      if (!suite) {
+        suite = new TestSuiteResult(event.Package, [])
+        suites.push(suite)
+      }
+      const details = events
+        .filter(e =>
+          event.FailedBuild
+            ? e.Action === 'build-output' && e.ImportPath === event.FailedBuild
+            : e.Action === 'output' && e.Package === event.Package && !e.Test
+        )
+        .map(e => e.Output ?? '')
+        .join('')
+      suite.groups.push(
+        new TestGroupResult(null, [
+          new TestCaseResult(event.Package, 'failed', (event.Elapsed ?? 0) * 1000, {message: details, details})
+        ])
+      )
     }
 
     return new TestRunResult(path, suites)
