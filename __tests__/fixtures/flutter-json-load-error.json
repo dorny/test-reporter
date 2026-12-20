@@ -1,0 +1,7 @@
+{"protocolVersion":"0.1.1","runnerVersion":null,"pid":1234,"type":"start","time":0}
+{"suite":{"id":0,"platform":"vm","path":"/workspace/app/test/widget_test_2.dart"},"type":"suite","time":0}
+{"test":{"id":1,"name":"loading /workspace/app/test/widget_test_2.dart","suiteID":0,"groupIDs":[],"metadata":{"skip":false,"skipReason":null},"line":null,"column":null,"url":null},"type":"testStart","time":0}
+{"count":1,"time":2,"type":"allSuites"}
+{"testID":1,"error":"Failed to load \"/workspace/app/test/widget_test_2.dart\": Compilation failed for testPath=/workspace/app/test/widget_test_2.dart","stackTrace":"","isFailure":false,"type":"error","time":809}
+{"testID":1,"result":"error","skipped":false,"hidden":false,"type":"testDone","time":812}
+{"success":false,"type":"done","time":813}

@@ -2050,3 +2050,34 @@ Unexpected number of calls
   "totalTime": 0,
 }
 `;
+
+exports[`dart-json tests reports a test file that fails to load as a failed test 1`] = `
+TestRunResult {
+  "path": "fixtures/flutter-json-load-error.json",
+  "suites": [
+    TestSuiteResult {
+      "groups": [
+        TestGroupResult {
+          "name": null,
+          "tests": [
+            TestCaseResult {
+              "error": {
+                "details": "",
+                "line": undefined,
+                "message": "Failed to load "/workspace/app/test/widget_test_2.dart": Compilation failed for testPath=/workspace/app/test/widget_test_2.dart",
+                "path": undefined,
+              },
+              "name": "loading /workspace/app/test/widget_test_2.dart",
+              "result": "failed",
+              "time": 812,
+            },
+          ],
+        },
+      ],
+      "name": "/workspace/app/test/widget_test_2.dart",
+      "totalTime": undefined,
+    },
+  ],
+  "totalTime": 813,
+}
+`;
