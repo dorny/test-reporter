@@ -20,6 +20,8 @@ export interface ReportOptions {
   badgeTitle: string
   reportTitle: string
   collapsed: 'auto' | 'always' | 'never'
+  forceFail?: boolean
+  forceFailDescription?: string
 }
 
 export const DEFAULT_OPTIONS: ReportOptions = {
@@ -33,7 +35,9 @@ export const DEFAULT_OPTIONS: ReportOptions = {
   useActionsSummary: true,
   badgeTitle: 'tests',
   reportTitle: '',
-  collapsed: 'auto'
+  collapsed: 'auto',
+  forceFail: false,
+  forceFailDescription: ''
 }
 
 export function getReport(
@@ -126,6 +130,13 @@ function renderReport(results: TestRunResult[], options: ReportOptions, shortSum
   const badge = getReportBadge(results, options)
   sections.push(badge)
 
+  if (options.forceFail) {
+    const description = options.forceFailDescription?.trim()
+    sections.push(
+      description ? `${Icon.fail} ${description}` : `${Icon.fail} Test run marked as failed (force-fail enabled)`
+    )
+  }
+
   const runs = getTestRunsReport(results, options)
   sections.push(...runs)
 
@@ -153,12 +164,12 @@ export function getBadge(passed: number, failed: number, skipped: number, option
   const message = text.length > 0 ? text.join(', ') : 'none'
 
   let color = 'success'
-  if (failed > 0) {
+  if (failed > 0 || options.forceFail) {
     color = 'critical'
   } else if (passed === 0 && failed === 0) {
     color = 'yellow'
   }
-  const hint = failed > 0 ? 'Tests failed' : 'Tests passed successfully'
+  const hint = failed > 0 || options.forceFail ? 'Tests failed' : 'Tests passed successfully'
   const encodedBadgeTitle = encodeImgShieldsURIComponent(options.badgeTitle)
   const encodedMessage = encodeImgShieldsURIComponent(message)
   const encodedColor = encodeImgShieldsURIComponent(color)
@@ -171,7 +182,8 @@ function getTestRunsReport(testRuns: TestRunResult[], options: ReportOptions): s
   const totalFailed = testRuns.reduce((sum, tr) => sum + tr.failed, 0)
 
   // Determine if report should be collapsed based on collapsed option
-  const shouldCollapse = options.collapsed === 'always' || (options.collapsed === 'auto' && totalFailed === 0)
+  const shouldCollapse =
+    options.collapsed === 'always' || (options.collapsed === 'auto' && totalFailed === 0 && !options.forceFail)
 
   if (shouldCollapse) {
     sections.push(`<details><summary>Expand for details</summary>`)

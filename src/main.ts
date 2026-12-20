@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   }
 }
 
-class TestReporter {
+export class TestReporter {
   readonly artifact = core.getInput('artifact', {required: false})
   readonly name = core.getInput('name', {required: true})
   readonly path = core.getInput('path', {required: true})
@@ -55,6 +55,8 @@ class TestReporter {
   readonly maxAnnotations = parseInt(core.getInput('max-annotations', {required: true}))
   readonly failOnError = core.getInput('fail-on-error', {required: true}) === 'true'
   readonly failOnEmpty = core.getInput('fail-on-empty', {required: true}) === 'true'
+  readonly forceFail = core.getInput('force-fail', {required: false}) === 'true'
+  readonly forceFailDescription = core.getInput('force-fail-description', {required: false})
   readonly workDirInput = core.getInput('working-directory', {required: false})
   readonly onlySummary = core.getInput('only-summary', {required: false}) === 'true'
   readonly useActionsSummary = core.getInput('use-actions-summary', {required: false}) === 'true'
@@ -148,7 +150,8 @@ class TestReporter {
       }
     }
 
-    const isFailed = results.some(tr => tr.result === 'failed')
+    const hasFailedTests = results.some(tr => tr.result === 'failed')
+    const isFailed = this.forceFail || hasFailedTests
     const conclusion = isFailed ? 'failure' : 'success'
     const passed = results.reduce((sum, tr) => sum + tr.passed, 0)
     const failed = results.reduce((sum, tr) => sum + tr.failed, 0)
@@ -163,7 +166,13 @@ class TestReporter {
     core.setOutput('slug_prefix', this.slugPrefix)
 
     if (this.failOnError && isFailed) {
-      core.setFailed(`Failed test were found and 'fail-on-error' option is set to ${this.failOnError}`)
+      if (this.forceFail && !hasFailedTests) {
+        core.setFailed(
+          this.forceFailDescription.trim() || `Test run was forced to fail ('force-fail' option is set to true)`
+        )
+      } else {
+        core.setFailed(`Failed test were found and 'fail-on-error' option is set to ${this.failOnError}`)
+      }
       return
     }
 
@@ -200,7 +209,9 @@ class TestReporter {
       useActionsSummary,
       badgeTitle,
       reportTitle,
-      collapsed
+      collapsed,
+      forceFail,
+      forceFailDescription
     } = this
 
     const passed = results.reduce((sum, tr) => sum + tr.passed, 0)
@@ -223,7 +234,9 @@ class TestReporter {
           useActionsSummary,
           badgeTitle,
           reportTitle,
-          collapsed
+          collapsed,
+          forceFail,
+          forceFailDescription
         },
         shortSummary
       )
@@ -259,14 +272,16 @@ class TestReporter {
         useActionsSummary,
         badgeTitle,
         reportTitle,
-        collapsed
+        collapsed,
+        forceFail,
+        forceFailDescription
       })
 
       core.info('Creating annotations')
       const annotations = getAnnotations(results, this.maxAnnotations)
       this.writeSummaryFile(summary)
 
-      const isFailed = this.failOnError && results.some(tr => tr.result === 'failed')
+      const isFailed = this.forceFail || (this.failOnError && results.some(tr => tr.result === 'failed'))
       const conclusion = isFailed ? 'failure' : 'success'
 
       core.info(`Updating check run conclusion (${conclusion}) and output`)
@@ -338,4 +353,6 @@ class TestReporter {
   }
 }
 
-main()
+if (process.env.JEST_WORKER_ID === undefined) {
+  main()
+}
