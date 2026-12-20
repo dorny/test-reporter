@@ -8,18 +8,22 @@ import {slug} from '../utils/slugger.js'
 const MAX_REPORT_LENGTH = 65535
 const MAX_ACTIONS_SUMMARY_LENGTH = 1048576
 
+export type ReportFilterOption = 'all' | 'failed' | 'none'
+
 export interface ReportOptions {
   name: string
-  listSuites: 'all' | 'failed' | 'none'
-  listTests: 'all' | 'failed' | 'none'
+  listSuites: ReportFilterOption
+  listTests: ReportFilterOption
   slugPrefix: string
-  listFiles: 'all' | 'failed' | 'none'
+  listFiles: ReportFilterOption
   baseUrl: string
   onlySummary: boolean
   useActionsSummary: boolean
   badgeTitle: string
   reportTitle: string
   collapsed: 'auto' | 'always' | 'never'
+  tableSummary?: ReportFilterOption
+  detailsSummary?: ReportFilterOption
 }
 
 export const DEFAULT_OPTIONS: ReportOptions = {
@@ -51,9 +55,12 @@ export function getReport(
     return report
   }
 
-  if (opts.listTests === 'all') {
+  if (opts.listTests === 'all' && opts.detailsSummary !== 'failed' && opts.detailsSummary !== 'none') {
     core.info("Test report summary is too big - setting 'listTests' to 'failed'")
     opts.listTests = 'failed'
+    if (opts.detailsSummary === 'all') {
+      opts.detailsSummary = 'failed'
+    }
     lines = renderReport(results, opts, shortSummary)
     report = lines.join('\n')
     if (getByteLength(report) <= getMaxReportLength(options)) {
@@ -181,16 +188,17 @@ function getTestRunsReport(testRuns: TestRunResult[], options: ReportOptions): s
   const reportSlug = makeReportSlug(options)
   sections.push(`# <a name="${reportSlug.id}"></a> Tests report`)
 
-  // Filter test runs based on list-files option
-  const filteredTestRuns =
-    options.listFiles === 'failed'
-      ? testRuns.filter(tr => tr.result === 'failed')
-      : options.listFiles === 'none'
-        ? []
-        : testRuns
-
-  const tableData = filteredTestRuns
+  // Filter test runs for the summary table (table-summary overrides list-files for the table when set)
+  const tableFilter = options.tableSummary ?? options.listFiles
+  const tableTestRuns = testRuns
     .map((tr, originalIndex) => ({tr, originalIndex}))
+    .filter(({tr}) => {
+      if (tableFilter === 'none') return false
+      if (tableFilter === 'failed') return tr.result === 'failed'
+      return true
+    })
+
+  const tableData = tableTestRuns
     .filter(({tr}) => tr.passed > 0 || tr.failed > 0 || tr.skipped > 0)
     .map(({tr, originalIndex}) => {
       const time = formatTime(tr.time)
@@ -212,8 +220,20 @@ function getTestRunsReport(testRuns: TestRunResult[], options: ReportOptions): s
     sections.push(resultsTable)
   }
 
-  if (options.onlySummary === false) {
-    const suitesReports = filteredTestRuns.map((tr, i) => getSuitesReport(tr, i, options)).flat()
+  const showDetails = options.onlySummary === false && options.detailsSummary !== 'none'
+  if (showDetails) {
+    const detailsFileFilter = options.detailsSummary ?? options.listFiles
+    const detailsTestRuns = testRuns
+      .map((tr, originalIndex) => ({tr, originalIndex}))
+      .filter(({tr}) => {
+        if (detailsFileFilter === 'none') return false
+        if (detailsFileFilter === 'failed') return tr.result === 'failed'
+        return true
+      })
+
+    const suitesReports = detailsTestRuns
+      .map(({tr, originalIndex}) => getSuitesReport(tr, originalIndex, options))
+      .flat()
     sections.push(...suitesReports)
   }
 
@@ -225,9 +245,14 @@ function getTestRunsReport(testRuns: TestRunResult[], options: ReportOptions): s
 
 function getSuitesReport(tr: TestRunResult, runIndex: number, options: ReportOptions): string[] {
   const sections: string[] = []
-  const suites = options.listSuites === 'failed' ? tr.failedSuites : tr.suites
+  const effectiveListSuites = options.detailsSummary ?? options.listSuites
+  const effectiveListTests = options.detailsSummary ?? options.listTests
+  const suites = effectiveListSuites === 'failed' ? tr.failedSuites : tr.suites
+  const indexedTableSuites = suites
+    .map((s, originalIndex) => ({s, originalIndex}))
+    .filter(({s}) => options.tableSummary !== 'failed' || s.result === 'failed')
 
-  if (options.listSuites !== 'none') {
+  if (effectiveListSuites !== 'none') {
     const trSlug = makeRunSlug(runIndex, options)
     const nameLink = `<a id="${trSlug.id}" href="${options.baseUrl + trSlug.link}">${tr.path}</a>`
     const icon = getResultIcon(tr.result)
@@ -240,15 +265,15 @@ function getSuitesReport(tr: TestRunResult, runIndex: number, options: ReportOpt
         : 'No tests found'
     sections.push(headingLine2)
 
-    if (suites.length > 0) {
+    if (options.tableSummary !== 'none' && indexedTableSuites.length > 0) {
       const suitesTable = table(
         ['Test suite', 'Passed', 'Failed', 'Skipped', 'Time'],
         [Align.Left, Align.Right, Align.Right, Align.Right, Align.Right],
-        ...suites.map((s, suiteIndex) => {
+        ...indexedTableSuites.map(({s, originalIndex}) => {
           const tsTime = formatTime(s.time)
           const tsName = s.name
-          const skipLink = options.listTests === 'none' || (options.listTests === 'failed' && s.result !== 'failed')
-          const tsAddr = options.baseUrl + makeSuiteSlug(runIndex, suiteIndex, options).link
+          const skipLink = effectiveListTests === 'none' || (effectiveListTests === 'failed' && s.result !== 'failed')
+          const tsAddr = options.baseUrl + makeSuiteSlug(runIndex, originalIndex, options).link
           const tsNameLink = skipLink ? tsName : link(tsName, tsAddr)
           const passed = s.passed > 0 ? `${s.passed} ${Icon.success}` : ''
           const failed = s.failed > 0 ? `${s.failed} ${Icon.fail}` : ''
@@ -260,8 +285,10 @@ function getSuitesReport(tr: TestRunResult, runIndex: number, options: ReportOpt
     }
   }
 
-  if (options.listTests !== 'none') {
-    const tests = suites.map((ts, suiteIndex) => getTestsReport(ts, runIndex, suiteIndex, options)).flat()
+  if (effectiveListTests !== 'none') {
+    const tests = suites
+      .map((ts, suiteIndex) => getTestsReport(ts, runIndex, suiteIndex, {...options, listTests: effectiveListTests}))
+      .flat()
 
     if (tests.length > 1) {
       sections.push(...tests)
