@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="CartTest" tests="2" failures="0" skipped="1" aborted="1" time="0.02">
+  <testcase classname="CartTest" name="subtotal()" time="0.01"/>
+  <testcase classname="CartTest" name="checkout()" time="0.01">
+    <aborted message="Assumption failed" type="org.opentest4j.TestAbortedException"/>
+  </testcase>
+  <testcase classname="CartTest" name="refund()" time="0">
+    <skipped/>
+  </testcase>
+</testsuite>

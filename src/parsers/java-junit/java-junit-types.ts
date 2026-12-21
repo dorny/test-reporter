@@ -37,6 +37,7 @@ export interface TestCase {
   failure?: string | Failure[]
   error?: string | Failure[]
   skipped?: string[]
+  aborted?: unknown[]
 }
 
 export interface Failure {

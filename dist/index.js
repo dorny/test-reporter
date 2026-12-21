@@ -61368,7 +61368,7 @@ class JavaJunitParser {
     getTestCaseResult(test) {
         if (test.failure || test.error)
             return 'failed';
-        if (test.skipped)
+        if (test.skipped || test.aborted)
             return 'skipped';
         return 'success';
     }

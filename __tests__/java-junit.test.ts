@@ -62,6 +62,21 @@ describe('java-junit tests', () => {
     ])
   })
 
+  it('counts tests aborted by Ant junitlauncher as skipped', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'java-junit-ant.xml')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const result = await new JavaJunitParser({parseErrors: true, trackedFiles: []}).parse(filePath, fileContent)
+
+    expect(result.tests).toBe(3)
+    expect(result.passed).toBe(1)
+    expect(result.skipped).toBe(2)
+    expect(result.failed).toBe(0)
+    const aborted = result.suites[0].groups[0].tests.find(t => t.name === 'checkout()')
+    expect(aborted?.result).toBe('skipped')
+  })
+
   it('parses karma-junit-reporter output', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'karma-junit.xml')
     const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
