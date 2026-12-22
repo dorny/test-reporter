@@ -32,6 +32,34 @@ describe('dotnet-nunit tests', () => {
     fs.writeFileSync(outputPath, report)
   })
 
+  it('links failures to the first tracked file in the stack trace', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'dotnet-nunit.xml')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const getSources = async (trackedFiles: string[]): Promise<Record<string, string>> => {
+      const parser = new DotnetNunitParser({parseErrors: true, trackedFiles})
+      const result = await parser.parse(filePath, fileContent)
+      const failed = result.suites.flatMap(s => s.groups.flatMap(g => g.tests)).filter(t => t.error)
+      return Object.fromEntries(failed.map(t => [t.name, t.error?.path ? `${t.error.path}:${t.error.line}` : 'none']))
+    }
+
+    expect(await getSources(['DotnetTests.Unit/Calculator.cs', 'DotnetTests.NUnitV3Tests/CalculatorTests.cs'])).toEqual(
+      {
+        Exception_In_TargetTest: 'DotnetTests.Unit/Calculator.cs:9',
+        Exception_In_Test: 'DotnetTests.NUnitV3Tests/CalculatorTests.cs:39',
+        Failing_Test: 'DotnetTests.NUnitV3Tests/CalculatorTests.cs:27',
+        'Is_Even_Number(3)': 'DotnetTests.NUnitV3Tests/CalculatorTests.cs:61',
+        Timeout_Test: 'none' // has no stack trace
+      }
+    )
+
+    // Calculator.cs is not in the repository, so the next frame is used
+    expect(await getSources(['DotnetTests.NUnitV3Tests/CalculatorTests.cs'])).toMatchObject({
+      Exception_In_TargetTest: 'DotnetTests.NUnitV3Tests/CalculatorTests.cs:33'
+    })
+  })
+
   it('report does not include a title by default', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'dotnet-nunit.xml')
     const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))

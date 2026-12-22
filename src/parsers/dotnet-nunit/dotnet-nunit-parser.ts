@@ -2,7 +2,6 @@ import {ParseOptions, TestParser} from '../../test-parser.js'
 import {parseStringPromise} from 'xml2js'
 
 import {NunitReport, TestCase, TestSuite} from './dotnet-nunit-types.js'
-import {getExceptionSource} from '../../utils/node-utils.js'
 import {getBasePath, normalizeFilePath} from '../../utils/path-utils.js'
 
 import {
@@ -115,9 +114,7 @@ export class DotnetNunitParser implements TestParser {
     let line
 
     if (details['stack-trace'] !== undefined && details['stack-trace'].length > 0) {
-      const src = getExceptionSource(details['stack-trace'][0], this.options.trackedFiles, file =>
-        this.getRelativePath(file)
-      )
+      const src = this.getExceptionSource(details['stack-trace'][0])
       if (src) {
         path = src.path
         line = src.line
@@ -129,6 +126,21 @@ export class DotnetNunitParser implements TestParser {
       line,
       message: details.message && details.message.length > 0 ? details.message[0] : '',
       details: details['stack-trace'] && details['stack-trace'].length > 0 ? details['stack-trace'][0] : ''
+    }
+  }
+
+  private getExceptionSource(stackTrace: string): {path: string; line: number} | undefined {
+    const re = / in (.+):line (\d+)$/
+
+    for (const str of stackTrace.split(/\r?\n/)) {
+      const match = str.match(re)
+      if (match !== null) {
+        const [_, fileStr, lineStr] = match
+        const path = this.getRelativePath(fileStr)
+        if (this.options.trackedFiles.includes(path)) {
+          return {path, line: parseInt(lineStr)}
+        }
+      }
     }
   }
 
