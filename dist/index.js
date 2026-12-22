@@ -61957,7 +61957,7 @@ class RspecJsonParser {
             }
         }
         const suites = Object.values(suitesMap);
-        return new TestRunResult(resultsPath, suites, rspec.summary.duration);
+        return new TestRunResult(resultsPath, suites, rspec.summary.duration * 1000);
     }
     processTest(suite, test, result) {
         const groupName = test.full_description !== test.description
@@ -61969,7 +61969,7 @@ class RspecJsonParser {
             suite.groups.push(group);
         }
         const error = this.getTestCaseError(test);
-        const testCase = new TestCaseResult(test.full_description, result, test.run_time ?? 0, error);
+        const testCase = new TestCaseResult(test.full_description, result, (test.run_time ?? 0) * 1000, error);
         group.tests.push(testCase);
     }
     getTestCaseError(test) {
