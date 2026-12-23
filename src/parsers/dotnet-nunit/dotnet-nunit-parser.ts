@@ -100,7 +100,8 @@ export class DotnetNunitParser implements TestParser {
 
   private getTestExecutionResult(test: TestCase): TestExecutionResult {
     if (test.$.result === 'Failed' || test.failure) return 'failed'
-    if (test.$.result === 'Skipped') return 'skipped'
+    // Inconclusive is what Assert.Inconclusive and a failed Assume.That produce: a test that opted out
+    if (test.$.result === 'Skipped' || test.$.result === 'Inconclusive') return 'skipped'
     return 'success'
   }
 
