@@ -12,13 +12,17 @@ export function getExceptionSource(
   }
 
   const lines = stackTrace.split(/\r?\n/)
-  const re = /\((.*):(\d+):\d+\)$/
+  const namedFrameRe = /\((.*):(\d+):\d+\)$/
+  // Frames of anonymous functions have no parentheses, e.g. "at async /repo/test/a.test.js:5:11"
+  const anonymousFrameRe = /^\s*at (?:async )?(.*):(\d+):\d+$/
+  // Frames in ES modules use URLs, e.g. "file:///repo/a.js" or "file:///C:/repo/a.js"
+  const fileUrlRe = /^file:\/\/(?:\/(?=[A-Za-z]:))?/
 
   for (const str of lines) {
-    const match = str.match(re)
+    const match = str.match(namedFrameRe) ?? str.match(anonymousFrameRe)
     if (match !== null) {
       const [_, fileStr, lineStr] = match
-      const filePath = normalizeFilePath(fileStr)
+      const filePath = normalizeFilePath(fileStr.replace(fileUrlRe, ''))
       if (filePath.startsWith('internal/') || filePath.includes('/node_modules/')) {
         continue
       }
