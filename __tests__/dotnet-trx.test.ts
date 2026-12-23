@@ -70,6 +70,25 @@ describe('dotnet-trx tests', () => {
     expect(timedOut?.error?.details).toContain('exceeded execution timeout period')
   })
 
+  it('keeps the message of a failed test that has no stack trace', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'dotnet-trx-no-stack-trace.trx')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const opts: ParseOptions = {
+      parseErrors: true,
+      trackedFiles: []
+    }
+
+    const parser = new DotnetTrxParser(opts)
+    const result = await parser.parse(filePath, fileContent)
+
+    expect(result.failed).toBe(1)
+    const message = 'Test exceeded Timeout value of 1000ms'
+    expect(result.suites[0].groups[0].tests[0].error).toMatchObject({message, details: message})
+    expect(getReport([result])).toContain(message)
+  })
+
   it('reports a run that failed without any failing test', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'dotnet-trx-run-aborted.trx')
     const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
