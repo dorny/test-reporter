@@ -60806,7 +60806,6 @@ var xml2js = __nccwpck_require__(758);
 
 
 
-
 class DotnetNunitParser {
     options;
     assumedWorkDir;
@@ -60884,7 +60883,7 @@ class DotnetNunitParser {
         let path;
         let line;
         if (details['stack-trace'] !== undefined && details['stack-trace'].length > 0) {
-            const src = getExceptionSource(details['stack-trace'][0], this.options.trackedFiles, file => this.getRelativePath(file));
+            const src = this.getExceptionSource(details['stack-trace'][0]);
             if (src) {
                 path = src.path;
                 line = src.line;
@@ -60896,6 +60895,19 @@ class DotnetNunitParser {
             message: details.message && details.message.length > 0 ? details.message[0] : '',
             details: details['stack-trace'] && details['stack-trace'].length > 0 ? details['stack-trace'][0] : ''
         };
+    }
+    getExceptionSource(stackTrace) {
+        const re = / in (.+):line (\d+)$/;
+        for (const str of stackTrace.split(/\r?\n/)) {
+            const match = str.match(re);
+            if (match !== null) {
+                const [_, fileStr, lineStr] = match;
+                const path = this.getRelativePath(fileStr);
+                if (this.options.trackedFiles.includes(path)) {
+                    return { path, line: parseInt(lineStr) };
+                }
+            }
+        }
     }
     getRelativePath(path) {
         path = normalizeFilePath(path);
