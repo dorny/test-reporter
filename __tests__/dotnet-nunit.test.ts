@@ -121,4 +121,23 @@ describe('dotnet-nunit tests', () => {
     // Report should have the title as the first line
     expect(report).toMatch(/^# My Custom Title\n/)
   })
+
+  it('reports inconclusive tests as skipped', async () => {
+    const content = `<test-run duration="0.2">
+      <test-suite type="Assembly" name="Tests.dll">
+        <test-suite type="TestFixture" name="CalculatorTests">
+          <test-case name="Passes" result="Passed" duration="0.1"/>
+          <test-case name="NeedsNetwork" result="Inconclusive" duration="0.1">
+            <reason><message><![CDATA[No network]]></message></reason>
+          </test-case>
+        </test-suite>
+      </test-suite>
+    </test-run>`
+
+    const parser = new DotnetNunitParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse('results.xml', content)
+
+    expect([result.passed, result.skipped, result.failed]).toEqual([1, 1, 0])
+    expect(result.suites[0].groups[0].tests[1].result).toBe('skipped')
+  })
 })
