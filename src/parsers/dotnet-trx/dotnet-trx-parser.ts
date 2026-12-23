@@ -189,17 +189,13 @@ export class DotnetTrxParser implements TestParser {
     }
 
     const error = test.error
-    if (
-      !Array.isArray(error.Message) ||
-      error.Message.length === 0 ||
-      !Array.isArray(error.StackTrace) ||
-      error.StackTrace.length === 0
-    ) {
+    if (!Array.isArray(error.Message) || error.Message.length === 0) {
       return undefined
     }
 
-    const stackTrace = test.error.StackTrace[0]
-    const message = `${test.error.Message[0]}\n${stackTrace}`
+    // StackTrace is left out when the test framework has none, e.g. for a NUnit test that exceeds its timeout
+    const stackTrace = error.StackTrace?.[0] ?? ''
+    const message = stackTrace ? `${error.Message[0]}\n${stackTrace}` : error.Message[0]
     let path
     let line
 

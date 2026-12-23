@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TestRun id="5d1f6d0e-6e0b-4b57-8f0a-0f4c3a1f7a01" name="Failed test without a stack trace" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-23T04:00:00.0000000+00:00" queuing="2026-12-23T04:00:00.0000000+00:00" start="2026-12-23T04:00:00.0000000+00:00" finish="2026-12-23T04:00:02.0000000+00:00" />
+  <Results>
+    <UnitTestResult executionId="5d1f6d0e-6e0b-4b57-8f0a-0f4c3a1f7a02" testId="5d1f6d0e-6e0b-4b57-8f0a-0f4c3a1f7a03" testName="Slow_Test" computerName="CI" duration="00:00:01.0000000" outcome="Failed" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d">
+      <Output>
+        <ErrorInfo>
+          <Message>Test exceeded Timeout value of 1000ms</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Slow_Test" storage="dotnettests.nunitv3tests.dll" id="5d1f6d0e-6e0b-4b57-8f0a-0f4c3a1f7a03">
+      <Execution id="5d1f6d0e-6e0b-4b57-8f0a-0f4c3a1f7a02" />
+      <TestMethod codeBase="DotnetTests.NUnitV3Tests.dll" className="DotnetTests.NUnitV3Tests.CalculatorTests" name="Slow_Test" />
+    </UnitTest>
+  </TestDefinitions>
+  <ResultSummary outcome="Failed">
+    <Counters total="1" executed="1" passed="0" failed="1" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+  </ResultSummary>
+</TestRun>
