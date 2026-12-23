@@ -1,9 +1,17 @@
 # Changelog
 
-## Unreleased
+## 3.3.2
 
 ### Fixes
-* Fix: Render very large reports without exceeding the maximum call stack size https://github.com/dorny/test-reporter/pull/813
+* Fix: render very large reports without exceeding the maximum call stack size https://github.com/dorny/test-reporter/pull/813
+* Fix: skip empty test report files instead of crashing the parser https://github.com/dorny/test-reporter/pull/912
+* Fix: report test files that fail to load in `dart-json` reporter https://github.com/dorny/test-reporter/pull/909
+
+### Documentation
+* Document that the `checks: write` permission is only needed without `use-actions-summary` https://github.com/dorny/test-reporter/pull/865
+
+### Maintenance and security
+* Update development dependencies. The bundled action code is not affected.
 
 ## 3.3.1
 
