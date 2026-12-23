@@ -1,11 +1,21 @@
 import * as core from '@actions/core'
 import {getExecOutput} from '@actions/exec'
 
-export async function listFiles(): Promise<string[]> {
+export async function getRepositoryRoot(): Promise<string | undefined> {
+  try {
+    const output = (await getExecOutput('git', ['rev-parse', '--show-toplevel'], {silent: true})).stdout.trim()
+    return output || undefined
+  } catch {
+    return undefined
+  }
+}
+
+export async function listFiles(repoRoot?: string): Promise<string[]> {
   core.startGroup('Listing all files tracked by git')
   let output = ''
   try {
-    output = (await getExecOutput('git', ['ls-files', '-z'])).stdout
+    const args = repoRoot ? ['-C', repoRoot, 'ls-files', '-z'] : ['ls-files', '-z', '--full-name']
+    output = (await getExecOutput('git', args)).stdout
   } finally {
     fixStdOutNullTermination()
     core.endGroup()
