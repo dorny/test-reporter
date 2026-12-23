@@ -60422,6 +60422,9 @@ function encodeImgShieldsURIComponent(component) {
 
 ;// ./lib/parsers/dart-json/dart-json-types.js
 /// reflects documentation at https://github.com/dart-lang/test/blob/master/pkgs/test/doc/json_reporter.md
+function isStartEvent(event) {
+    return event.type === 'start';
+}
 function isSuiteEvent(event) {
     return event.type === 'suite';
 }
@@ -60653,12 +60656,19 @@ class DartJsonParser {
             }
         })
             .filter(evt => evt != null);
-        let success = false;
+        let success;
         let totalTime = 0;
-        const suites = {};
-        const tests = {};
+        let suites = {};
+        let tests = {};
+        const runs = [suites];
         for (const evt of events) {
-            if (isSuiteEvent(evt)) {
+            if (isStartEvent(evt)) {
+                // The file may contain the output of several runs, and ids are only unique within one run
+                suites = {};
+                tests = {};
+                runs.push(suites);
+            }
+            else if (isSuiteEvent(evt)) {
                 suites[evt.suite.id] = new TestSuite(evt.suite);
             }
             else if (isGroupEvent(evt)) {
@@ -60685,11 +60695,11 @@ class DartJsonParser {
                 tests[evt.testID].print.push(evt);
             }
             else if (isDoneEvent(evt)) {
-                success = evt.success;
-                totalTime = evt.time;
+                success = (success ?? true) && evt.success;
+                totalTime += evt.time;
             }
         }
-        return new TestRun(path, Object.values(suites), success, totalTime);
+        return new TestRun(path, runs.flatMap(run => Object.values(run)), success ?? false, totalTime);
     }
     getTestRunResult(tr) {
         const suites = tr.suites.map(s => {

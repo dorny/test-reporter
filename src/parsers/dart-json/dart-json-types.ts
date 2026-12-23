@@ -109,6 +109,9 @@ export interface Test {
   root_url: string | undefined
 }
 
+export function isStartEvent(event: Event): event is StartEvent {
+  return event.type === 'start'
+}
 export function isSuiteEvent(event: Event): event is SuiteEvent {
   return event.type === 'suite'
 }

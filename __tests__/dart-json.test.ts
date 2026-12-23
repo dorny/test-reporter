@@ -3,6 +3,7 @@ import * as path from 'path'
 
 import {DartJsonParser} from '../src/parsers/dart-json/dart-json-parser.js'
 import {ParseOptions} from '../src/test-parser.js'
+import {TestRunResult} from '../src/test-results.js'
 import {DEFAULT_OPTIONS, getReport} from '../src/report/get-report.js'
 import {normalizeFilePath} from '../src/utils/path-utils.js'
 
@@ -104,6 +105,39 @@ describe('dart-json tests', () => {
     const report = getReport([result])
     fs.mkdirSync(path.dirname(outputPath), {recursive: true})
     fs.writeFileSync(outputPath, report)
+  })
+
+  describe('concatenated output of several runs', () => {
+    const readFixture = (...segments: string[]): string =>
+      fs.readFileSync(path.join(__dirname, 'fixtures', ...segments), {encoding: 'utf8'})
+    const parse = async (content: string): Promise<TestRunResult> =>
+      new DartJsonParser({parseErrors: true, trackedFiles: []}, 'flutter').parse('combined.json', content)
+
+    // Every run numbers its suites, groups and tests from 0, so the ids in these files overlap
+    const loadError = readFixture('flutter-json-load-error.json')
+    const dart = readFixture('dart-json.json')
+    const provider = readFixture('external', 'flutter', 'provider-test-results.json')
+
+    it.each([
+      ['different runs', [loadError, dart, provider]],
+      ['different runs in reverse order', [provider, dart, loadError]],
+      ['the same run twice', [dart, dart]]
+    ])('reports all tests of %s', async (_, contents) => {
+      const runs = await Promise.all(contents.map(parse))
+      const combined = await parse(contents.join('\n'))
+
+      expect(combined.suites).toEqual(runs.flatMap(run => run.suites))
+      expect(combined.tests).toBe(runs.reduce((sum, run) => sum + run.tests, 0))
+      expect(combined.time).toBe(runs.reduce((sum, run) => sum + run.time, 0))
+    })
+
+    it('reports a failed run followed by a successful run as failed', async () => {
+      const successful = provider.replace(/"result":"(failure|error)"/g, '"result":"success"')
+      expect(await parse(successful)).toMatchObject({result: 'success', tests: 269, failed: 0})
+
+      const combined = await parse([loadError, successful].join('\n'))
+      expect(combined).toMatchObject({result: 'failed', tests: 270, passed: 269, failed: 1})
+    })
   })
 
   it('report does not include a title by default', async () => {
