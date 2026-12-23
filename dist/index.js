@@ -59865,6 +59865,7 @@ function fixStdOutNullTermination() {
 
 
 
+
 class LocalFileProvider {
     name;
     pattern;
@@ -59874,9 +59875,16 @@ class LocalFileProvider {
     }
     async load() {
         const result = [];
+        const seen = new Set();
         for (const pat of this.pattern) {
             const paths = await out(pat, { dot: true });
             for (const file of paths) {
+                // A file can match more than one pattern, but its tests must be counted once
+                const key = __WEBPACK_EXTERNAL_MODULE_path_resolve__(file);
+                if (seen.has(key)) {
+                    continue;
+                }
+                seen.add(key);
                 const bytes = await __WEBPACK_EXTERNAL_MODULE_fs_promises__.readFile(file);
                 const content = decodeReportBytes(file, bytes);
                 result.push({ file, content });
