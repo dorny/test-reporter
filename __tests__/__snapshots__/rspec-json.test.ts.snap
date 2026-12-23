@@ -23,19 +23,19 @@ TestRunResult {
               },
               "name": "CheckEnvVars#call when all env vars are defined behaves like success load fails in assertion",
               "result": "failed",
-              "time": 0.004411051,
+              "time": 4.411051,
             },
             TestCaseResult {
               "error": undefined,
               "name": "CheckEnvVars#call when all env vars are defined behaves like success load logs success message",
               "result": "success",
-              "time": 0.079159625,
+              "time": 79.15962499999999,
             },
             TestCaseResult {
               "error": undefined,
               "name": "CheckEnvVars#call when all env vars are defined behaves like success load skips the test",
               "result": "skipped",
-              "time": 0.000023007,
+              "time": 0.023007,
             },
           ],
         },
@@ -44,6 +44,6 @@ TestRunResult {
       "totalTime": undefined,
     },
   ],
-  "totalTime": 0.19118387,
+  "totalTime": 191.18387,
 }
 `;

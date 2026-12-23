@@ -62,7 +62,7 @@ export class RspecJsonParser implements TestParser {
     }
 
     const suites = Object.values(suitesMap)
-    return new TestRunResult(resultsPath, suites, rspec.summary.duration)
+    return new TestRunResult(resultsPath, suites, rspec.summary.duration * 1000)
   }
 
   private processTest(suite: TestSuiteResult, test: RspecExample, result: TestExecutionResult): void {
@@ -78,7 +78,7 @@ export class RspecJsonParser implements TestParser {
     }
 
     const error = this.getTestCaseError(test)
-    const testCase = new TestCaseResult(test.full_description, result, test.run_time ?? 0, error)
+    const testCase = new TestCaseResult(test.full_description, result, (test.run_time ?? 0) * 1000, error)
     group.tests.push(testCase)
   }
 
