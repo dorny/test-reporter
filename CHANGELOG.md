@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.3
+
+### Fixes
+* Fix: link test failures to their source file in `dotnet-nunit` reporter https://github.com/dorny/test-reporter/pull/916
+* Fix: convert test durations from seconds to milliseconds in `rspec-json` reporter https://github.com/dorny/test-reporter/pull/915
+
 ## 3.3.2
 
 ### Fixes
