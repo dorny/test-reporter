@@ -58,18 +58,14 @@ class TestCase {
   error?: ErrorEvent
 
   get result(): TestExecutionResult {
-    if (this.testDone?.skipped) {
-      return 'skipped'
-    }
-    if (this.testDone?.result === 'success') {
-      return 'success'
-    }
-
-    if (this.testDone?.result === 'error' || this.testDone?.result === 'failure') {
+    // A run that is killed or crashes leaves its running tests without a testDone event
+    if (this.testDone === undefined) {
       return 'failed'
     }
-
-    return undefined
+    if (this.testDone.skipped) {
+      return 'skipped'
+    }
+    return this.testDone.result === 'success' ? 'success' : 'failed'
   }
 
   get time(): number {
@@ -179,7 +175,7 @@ export class DartJsonParser implements TestParser {
   }
 
   private getError(testSuite: TestSuite, test: TestCase): TestCaseError | undefined {
-    if (!this.options.parseErrors || !test.error) {
+    if (!this.options.parseErrors || (!test.error && test.testDone)) {
       return undefined
     }
 
@@ -191,7 +187,7 @@ export class DartJsonParser implements TestParser {
       .join('\n')
     const details = [print, stackTrace].filter(str => str !== '').join('\n')
     const src = this.exceptionThrowSource(details, trackedFiles)
-    const message = this.getErrorMessage(test.error?.error ?? '', print)
+    const message = test.error ? this.getErrorMessage(test.error.error, print) : 'Test did not complete'
     let path
     let line
 
