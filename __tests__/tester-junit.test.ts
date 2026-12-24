@@ -180,6 +180,34 @@ describe('tester-junit tests', () => {
     expect(failedTest.error!.details).toContain('multiple-fails')
   })
 
+  it('links a failure to the line in the test file', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'nette-tester', 'tester-v1.7-report.xml')
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+    const testFile = 'tests/Runner/Runner.multiple-fails.phpt'
+
+    const parser = new NetteTesterJunitParser({parseErrors: true, trackedFiles: [testFile]})
+    const result = await parser.parse('report.xml', fileContent)
+
+    const failedTest = result.suites[0].groups.flatMap(g => g.tests).find(t => t.result === 'failed')
+    expect(failedTest!.error).toMatchObject({path: testFile, line: 78})
+  })
+
+  it.each([
+    ['tests/A.phpt', 'in repo/tests/A.phpt(12) Tester\\Assert::same()'],
+    ['app/tests/Unit/A.phpt', 'in tests/Unit/A.phpt(12) Tester\\Assert::same()'],
+    ['tests/A.phpt', 'in repo\\tests\\A.phpt(12) Tester\\Assert::same()'],
+    ['tests/A.phpt', 'in vendor/lib/Helper.php(5) run()&#10;in repo/tests/A.phpt(12) check()']
+  ])('finds the line of %s in "%s"', async (testFile, trace) => {
+    const content = `<testsuites><testsuite tests="1" time="0.1">
+      <testcase classname="${testFile}" name="${testFile}"><failure message="Failed: 1 should be 2&#10;&#10;${trace}"/></testcase>
+    </testsuite></testsuites>`
+
+    const parser = new NetteTesterJunitParser({parseErrors: true, trackedFiles: [testFile]})
+    const result = await parser.parse('report.xml', content)
+
+    expect(result.suites[0].groups[0].tests[0].error).toMatchObject({path: testFile, line: 12})
+  })
+
   it('correctly identifies skipped tests', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'nette-tester', 'tester-v1.7-report.xml')
     const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))

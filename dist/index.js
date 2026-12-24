@@ -62201,7 +62201,7 @@ class NetteTesterJunitParser {
         let errorFilePath;
         let line;
         if (details) {
-            const extracted = this.extractFileAndLine(details);
+            const extracted = this.extractFileAndLine(details, normalizeFilePath(filePath));
             if (extracted) {
                 errorFilePath = extracted.filePath;
                 line = extracted.line;
@@ -62230,21 +62230,32 @@ class NetteTesterJunitParser {
     }
     /**
      * Extract file path and line number from error details.
-     * Matches patterns like: /path/to/file.phpt:123 or /path/to/file.php:456
+     * Matches Nette Tester traces like: in tests/Framework/Assert.phpt(123)
+     * and patterns like: /path/to/file.phpt:123 or /path/to/file.php:456
      */
-    extractFileAndLine(details) {
+    extractFileAndLine(details, testFile) {
         const lines = details.split(/\r?\n/);
         for (const str of lines) {
-            // Match PHP file patterns: /path/to/file.phpt:123 or /path/to/file.php:456
-            const match = str.match(/((?:[A-Za-z]:)?[^\s:()]+?\.(?:php|phpt)):(\d+)/);
+            const match = str.match(/((?:[A-Za-z]:)?[^\s:()]+?\.(?:php|phpt))(?::(\d+)|\((\d+)\))/);
             if (match) {
-                const normalized = normalizeFilePath(match[1]);
-                if (this.trackedFiles.has(normalized)) {
-                    return { filePath: normalized, line: parseInt(match[2]) };
+                const filePath = this.getTrackedFile(normalizeFilePath(match[1]), testFile);
+                if (filePath) {
+                    return { filePath, line: parseInt(match[2] ?? match[3]) };
                 }
             }
         }
         return undefined;
+    }
+    /**
+     * Nette Tester prints only the last three segments of a path. That can cut off the start of a
+     * repository path or add the checkout directory, so the test's own file is also matched by its end.
+     */
+    getTrackedFile(file, testFile) {
+        if (this.trackedFiles.has(file)) {
+            return file;
+        }
+        const isTestFile = testFile.endsWith(`/${file}`) || file.endsWith(`/${testFile}`);
+        return isTestFile && this.trackedFiles.has(testFile) ? testFile : undefined;
     }
 }
 
