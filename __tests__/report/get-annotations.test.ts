@@ -37,4 +37,14 @@ describe('getAnnotations', () => {
     const results = [createTestResult('failing-file.spec.ts', 51)]
     expect(getAnnotations(results, 50)).toHaveLength(50)
   })
+
+  it('does not annotate skipped tests that carry a skip reason', () => {
+    const skipped = new TestCaseResult('skipped-test', 'skipped', 0, {details: 'skipping test'})
+    const failed = new TestCaseResult('failed-test', 'failed', 0, {details: 'Test failed'})
+    const suite = new TestSuiteResult('test-suite', [new TestGroupResult(null, [skipped, failed])])
+
+    const annotations = getAnnotations([new TestRunResult('golang.json', [suite])], 1)
+
+    expect(annotations.map(a => a.title)).toEqual(['test-suite ► failed-test'])
+  })
 })
