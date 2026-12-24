@@ -38,7 +38,8 @@ export function getAnnotations(results: TestRunResult[], maxCount: number): Anno
       for (const tg of ts.groups) {
         for (const tc of tg.tests) {
           const err = tc.error
-          if (err === undefined) {
+          // A skipped test can have an error too: the golang-json parser keeps the skip reason there
+          if (err === undefined || tc.result !== 'failed') {
             continue
           }
           const path = err.path ?? tr.path
