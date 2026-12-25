@@ -17,7 +17,8 @@ import { tmpdir as __WEBPACK_EXTERNAL_MODULE_node_os_e12349cb_tmpdir__ } from "n
 import { join as __WEBPACK_EXTERNAL_MODULE_node_path_02319fef_join__ } from "node:path";
 import { pipeline as __WEBPACK_EXTERNAL_MODULE_stream_promises_5f57d7d0_pipeline__ } from "stream/promises";
 import { Readable as __WEBPACK_EXTERNAL_MODULE_stream_Readable__, Transform as __WEBPACK_EXTERNAL_MODULE_stream_Transform__ } from "stream";
-import { TextDecoder as __WEBPACK_EXTERNAL_MODULE_node_util_1f093676_TextDecoder__ } from "node:util";
+import { TextDecoder as __WEBPACK_EXTERNAL_MODULE_node_util_1f093676_TextDecoder__, isDeepStrictEqual as __WEBPACK_EXTERNAL_MODULE_node_util_1f093676_isDeepStrictEqual__, stripVTControlCharacters as __WEBPACK_EXTERNAL_MODULE_node_util_1f093676_stripVTControlCharacters__ } from "node:util";
+import { AssertionError as __WEBPACK_EXTERNAL_MODULE_node_assert_5e81d9de_AssertionError__ } from "node:assert";
 import { setTimeout as __WEBPACK_EXTERNAL_MODULE_node_timers_promises_eb16eb97_setTimeout__ } from "node:timers/promises";
 /******/ var __webpack_modules__ = ({
 
@@ -61581,7 +61582,12 @@ class JestJunitParser {
     }
 }
 
+;// external "node:assert"
+
 ;// ./lib/parsers/mocha-json/mocha-json-parser.js
+
+
+
 
 
 
@@ -61641,10 +61647,15 @@ class MochaJsonParser {
         group.tests.push(testCase);
     }
     getTestCaseError(test) {
-        const details = test.err.stack;
-        const message = test.err.message;
+        const { stack: details, actual, expected, showDiff } = test.err;
         if (details === undefined) {
             return undefined;
+        }
+        let message = test.err.message;
+        if (showDiff === true && actual !== undefined && expected !== undefined && !__WEBPACK_EXTERNAL_MODULE_node_util_1f093676_isDeepStrictEqual__(actual, expected)) {
+            const diff = new __WEBPACK_EXTERNAL_MODULE_node_assert_5e81d9de_AssertionError__({ actual, expected, operator: 'deepStrictEqual' }).message;
+            const summary = message ?? getFirstNonEmptyLine(details)?.trim();
+            message = [summary, __WEBPACK_EXTERNAL_MODULE_node_util_1f093676_stripVTControlCharacters__(diff)].filter(Boolean).join('\n\n');
         }
         let path;
         let line;

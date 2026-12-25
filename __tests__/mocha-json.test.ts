@@ -28,6 +28,50 @@ describe('mocha-json tests', () => {
     expect(result.result).toBe('success')
   })
 
+  it.each([
+    {
+      title: 'renders changed values when Mocha requests a diff',
+      showDiff: true,
+      expected: 'expected-READY',
+      render: true
+    },
+    {title: 'respects disabled diffs', showDiff: false, expected: 'expected-READY', render: false},
+    {title: 'does not add a diff for equal values', showDiff: true, expected: 'observed-WAITING', render: false},
+    {title: 'does not add a diff with a missing value', showDiff: true, expected: undefined, render: false}
+  ])('$title', async ({showDiff, expected, render}) => {
+    const message = 'expected delivery configuration to deeply equal the reference'
+    const report = {
+      stats: {duration: 1},
+      passes: [],
+      pending: [],
+      failures: [
+        {
+          title: 'compares the shipping settings',
+          fullTitle: 'Shipment compares the shipping settings',
+          file: 'shipment.test.js',
+          duration: 1,
+          err: {
+            message,
+            stack: `AssertionError: ${message}\n    at Context.<anonymous> (shipment.test.js:12:9)`,
+            actual: '{\n  "status": "observed-WAITING"\n}',
+            expected: expected === undefined ? undefined : `{\n  "status": "${expected}"\n}`,
+            showDiff
+          }
+        }
+      ]
+    }
+    const parsed = await new MochaJsonParser({parseErrors: true, trackedFiles: []}).parse(
+      'mocha-report.json',
+      JSON.stringify(report)
+    )
+    const markdown = getReport([parsed])
+
+    expect(parsed.failed).toBe(1)
+    expect(markdown).toContain(message)
+    expect(markdown.includes('observed-WAITING')).toBe(render)
+    expect(markdown.includes('expected-READY')).toBe(render)
+  })
+
   it('reports a failed root hook, which has no file', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'mocha-json-root-hook.json')
     const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
@@ -53,6 +97,21 @@ describe('mocha-json tests', () => {
     }
 
     const parser = new MochaJsonParser(opts)
+    const result = await parser.parse(filePath, fileContent)
+    expect(result).toMatchSnapshot()
+
+    const report = getReport([result])
+    fs.mkdirSync(path.dirname(outputPath), {recursive: true})
+    fs.writeFileSync(outputPath, report)
+  })
+
+  it('renders Mocha deep equality failures with and without a diff', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'mocha-json-diff.json')
+    const outputPath = path.join(__dirname, '__outputs__', 'mocha-json-diff.md')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const parser = new MochaJsonParser({parseErrors: true, trackedFiles: ['assertion-diff.test.js']})
     const result = await parser.parse(filePath, fileContent)
     expect(result).toMatchSnapshot()
 

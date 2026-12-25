@@ -1,0 +1,98 @@
+{
+  "stats": {
+    "suites": 1,
+    "tests": 2,
+    "passes": 0,
+    "pending": 0,
+    "failures": 2,
+    "start": "2026-12-25T20:18:13.834Z",
+    "end": "2026-12-25T20:18:13.837Z",
+    "duration": 3
+  },
+  "tests": [
+    {
+      "title": "shows the changed status",
+      "fullTitle": "Delivery shows the changed status",
+      "file": "/private/tmp/test-reporter/reports/mocha/assertion-diff.test.js",
+      "duration": 1,
+      "currentRetry": 0,
+      "err": {
+        "message": "expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }",
+        "showDiff": true,
+        "actual": "{\n  \"shipment\": {\n    \"service\": \"standard\"\n    \"status\": \"waiting\"\n  }\n}",
+        "expected": "{\n  \"shipment\": {\n    \"service\": \"standard\"\n    \"status\": \"ready\"\n  }\n}",
+        "operator": "deepStrictEqual",
+        "stack": "AssertionError: expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }\n    at Context.<anonymous> (assertion-diff.test.js:8:12)\n    at process.processImmediate (node:internal/timers:574:21)"
+      }
+    },
+    {
+      "title": "hides the changed status when diffs are disabled",
+      "fullTitle": "Delivery hides the changed status when diffs are disabled",
+      "file": "/private/tmp/test-reporter/reports/mocha/assertion-diff.test.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "message": "expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }",
+        "showDiff": false,
+        "actual": {
+          "shipment": {
+            "service": "standard",
+            "status": "waiting"
+          }
+        },
+        "expected": {
+          "shipment": {
+            "service": "standard",
+            "status": "ready"
+          }
+        },
+        "operator": "deepStrictEqual",
+        "stack": "AssertionError: expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }\n    at Context.<anonymous> (assertion-diff.test.js:15:14)\n    at process.processImmediate (node:internal/timers:574:21)"
+      }
+    }
+  ],
+  "pending": [],
+  "failures": [
+    {
+      "title": "shows the changed status",
+      "fullTitle": "Delivery shows the changed status",
+      "file": "/private/tmp/test-reporter/reports/mocha/assertion-diff.test.js",
+      "duration": 1,
+      "currentRetry": 0,
+      "err": {
+        "message": "expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }",
+        "showDiff": true,
+        "actual": "{\n  \"shipment\": {\n    \"service\": \"standard\"\n    \"status\": \"waiting\"\n  }\n}",
+        "expected": "{\n  \"shipment\": {\n    \"service\": \"standard\"\n    \"status\": \"ready\"\n  }\n}",
+        "operator": "deepStrictEqual",
+        "stack": "AssertionError: expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }\n    at Context.<anonymous> (assertion-diff.test.js:8:12)\n    at process.processImmediate (node:internal/timers:574:21)"
+      }
+    },
+    {
+      "title": "hides the changed status when diffs are disabled",
+      "fullTitle": "Delivery hides the changed status when diffs are disabled",
+      "file": "/private/tmp/test-reporter/reports/mocha/assertion-diff.test.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "message": "expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }",
+        "showDiff": false,
+        "actual": {
+          "shipment": {
+            "service": "standard",
+            "status": "waiting"
+          }
+        },
+        "expected": {
+          "shipment": {
+            "service": "standard",
+            "status": "ready"
+          }
+        },
+        "operator": "deepStrictEqual",
+        "stack": "AssertionError: expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }\n    at Context.<anonymous> (assertion-diff.test.js:15:14)\n    at process.processImmediate (node:internal/timers:574:21)"
+      }
+    }
+  ],
+  "passes": []
+}
