@@ -105,6 +105,21 @@ describe('mocha-json tests', () => {
     fs.writeFileSync(outputPath, report)
   })
 
+  it('renders Mocha deep equality failures with and without a diff', async () => {
+    const fixturePath = path.join(__dirname, 'fixtures', 'mocha-json-diff.json')
+    const outputPath = path.join(__dirname, '__outputs__', 'mocha-json-diff.md')
+    const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
+    const fileContent = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const parser = new MochaJsonParser({parseErrors: true, trackedFiles: ['assertion-diff.test.js']})
+    const result = await parser.parse(filePath, fileContent)
+    expect(result).toMatchSnapshot()
+
+    const report = getReport([result])
+    fs.mkdirSync(path.dirname(outputPath), {recursive: true})
+    fs.writeFileSync(outputPath, report)
+  })
+
   it('report from mochajs/mocha test results matches snapshot', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'external', 'mocha', 'mocha-test-results.json')
     const trackedFilesPath = path.join(__dirname, 'fixtures', 'external', 'mocha', 'files.txt')
