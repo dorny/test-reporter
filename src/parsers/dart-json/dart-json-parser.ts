@@ -32,7 +32,7 @@ import {
 class TestRun {
   constructor(
     readonly path: string,
-    readonly suites: TestSuite[],
+    readonly runs: TestSuite[][],
     readonly success: boolean,
     readonly time: number
   ) {}
@@ -118,9 +118,11 @@ export class DartJsonParser implements TestParser {
     for (const evt of events) {
       if (isStartEvent(evt)) {
         // The file may contain the output of several runs, and ids are only unique within one run
-        suites = {}
-        tests = {}
-        runs.push(suites)
+        if (Object.keys(suites).length > 0) {
+          suites = {}
+          tests = {}
+          runs.push(suites)
+        }
       } else if (isSuiteEvent(evt)) {
         suites[evt.suite.id] = new TestSuite(evt.suite)
       } else if (isGroupEvent(evt)) {
@@ -148,15 +150,19 @@ export class DartJsonParser implements TestParser {
 
     return new TestRun(
       path,
-      runs.flatMap(run => Object.values(run)),
+      runs.map(run => Object.values(run)),
       success ?? false,
       totalTime
     )
   }
 
   private getTestRunResult(tr: TestRun): TestRunResult {
-    const suites = tr.suites.map(s => {
-      return new TestSuiteResult(this.getRelativePath(s.suite.path), this.getGroups(s))
+    const suites = tr.runs.flatMap((run, i) => {
+      if (i > 0) {
+        // Runs may come from different checkouts, so infer the root of each one
+        this.assumedWorkDir = undefined
+      }
+      return run.map(s => new TestSuiteResult(this.getRelativePath(s.suite.path), this.getGroups(s)))
     })
 
     return new TestRunResult(tr.path, suites, tr.time)
