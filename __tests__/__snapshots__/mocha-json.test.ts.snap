@@ -1,5 +1,58 @@
 // Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
+exports[`mocha-json tests renders Mocha deep equality failures with and without a diff 1`] = `
+TestRunResult {
+  "path": "fixtures/mocha-json-diff.json",
+  "suites": [
+    TestSuiteResult {
+      "groups": [
+        TestGroupResult {
+          "name": "Delivery",
+          "tests": [
+            TestCaseResult {
+              "error": {
+                "details": "AssertionError: expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }
+    at Context.<anonymous> (assertion-diff.test.js:15:14)
+    at process.processImmediate (node:internal/timers:574:21)",
+                "line": 15,
+                "message": "expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }",
+                "path": "assertion-diff.test.js",
+              },
+              "name": "hides the changed status when diffs are disabled",
+              "result": "failed",
+              "time": 0,
+            },
+            TestCaseResult {
+              "error": {
+                "details": "AssertionError: expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }
+    at Context.<anonymous> (assertion-diff.test.js:8:12)
+    at process.processImmediate (node:internal/timers:574:21)",
+                "line": 8,
+                "message": "expected { shipment: { …(2) } } to deeply equal { shipment: { …(2) } }
+
+Expected values to be strictly deep-equal:
++ actual - expected
+
++ '{\\n  "shipment": {\\n    "service": "standard"\\n    "status": "waiting"\\n  }\\n}'
+- '{\\n  "shipment": {\\n    "service": "standard"\\n    "status": "ready"\\n  }\\n}'
+",
+                "path": "assertion-diff.test.js",
+              },
+              "name": "shows the changed status",
+              "result": "failed",
+              "time": 1,
+            },
+          ],
+        },
+      ],
+      "name": "assertion-diff.test.js",
+      "totalTime": undefined,
+    },
+  ],
+  "totalTime": 3,
+}
+`;
+
 exports[`mocha-json tests report from ./reports/mocha-json test results matches snapshot 1`] = `
 TestRunResult {
   "path": "fixtures/mocha-json.json",

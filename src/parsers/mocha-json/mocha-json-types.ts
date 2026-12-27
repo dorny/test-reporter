@@ -20,4 +20,7 @@ export interface MochaJsonTest {
 export interface MochaJsonTestError {
   stack?: string
   message?: string
+  actual?: unknown
+  expected?: unknown
+  showDiff?: boolean
 }
