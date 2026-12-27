@@ -3,6 +3,7 @@ import * as path from 'path'
 
 import {DartJsonParser} from '../src/parsers/dart-json/dart-json-parser.js'
 import {ParseOptions} from '../src/test-parser.js'
+import {TestRunResult} from '../src/test-results.js'
 import {DEFAULT_OPTIONS, getReport} from '../src/report/get-report.js'
 import {normalizeFilePath} from '../src/utils/path-utils.js'
 
@@ -104,6 +105,63 @@ describe('dart-json tests', () => {
     const report = getReport([result])
     fs.mkdirSync(path.dirname(outputPath), {recursive: true})
     fs.writeFileSync(outputPath, report)
+  })
+
+  describe('concatenated output of several runs', () => {
+    const readFixture = (...segments: string[]): string =>
+      fs.readFileSync(path.join(__dirname, 'fixtures', ...segments), {encoding: 'utf8'})
+    const parse = async (content: string): Promise<TestRunResult> =>
+      new DartJsonParser({parseErrors: true, trackedFiles: []}, 'flutter').parse('combined.json', content)
+
+    // Every run numbers its suites, groups and tests from 0, so the ids in these files overlap
+    const loadError = readFixture('flutter-json-load-error.json')
+    const dart = readFixture('dart-json.json')
+    const provider = readFixture('external', 'flutter', 'provider-test-results.json')
+
+    it.each([
+      ['different runs', [loadError, dart, provider]],
+      ['different runs in reverse order', [provider, dart, loadError]],
+      ['the same run twice', [dart, dart]]
+    ])('reports all tests of %s', async (_, contents) => {
+      const runs = await Promise.all(contents.map(parse))
+      const combined = await parse(contents.join('\n'))
+
+      expect(combined.suites).toEqual(runs.flatMap(run => run.suites))
+      expect(combined.tests).toBe(runs.reduce((sum, run) => sum + run.tests, 0))
+      expect(combined.time).toBe(runs.reduce((sum, run) => sum + run.time, 0))
+    })
+
+    it('reports a failed run followed by a successful run as failed', async () => {
+      const successful = provider.replace(/"result":"(failure|error)"/g, '"result":"success"')
+      expect(await parse(successful)).toMatchObject({result: 'success', tests: 269, failed: 0})
+
+      const combined = await parse([loadError, successful].join('\n'))
+      expect(combined).toMatchObject({result: 'failed', tests: 270, passed: 269, failed: 1})
+    })
+
+    it('infers the root of each run', async () => {
+      const run = (root: string, suite: string): string =>
+        [
+          {type: 'start', time: 0},
+          {type: 'suite', suite: {id: 0, path: `${root}/${suite}`}, time: 0},
+          {type: 'group', group: {id: 1, suiteID: 0, name: ''}, time: 0},
+          {type: 'testStart', test: {id: 2, name: 'fails', suiteID: 0, groupIDs: [1]}, time: 0},
+          {type: 'error', testID: 2, error: 'failed', stackTrace: `${root}/${suite} 7:5  main`, time: 1},
+          {type: 'testDone', testID: 2, result: 'failure', hidden: false, skipped: false, time: 1},
+          {type: 'done', success: false, time: 1}
+        ]
+          .map(evt => JSON.stringify(evt))
+          .join('\n')
+      const trackedFiles = ['test/a_test.dart', 'test/b_test.dart']
+      const content = [run('/home/one/repo', trackedFiles[0]), run('/builds/two', trackedFiles[1])].join('\n')
+
+      const result = await new DartJsonParser({parseErrors: true, trackedFiles}, 'dart').parse('combined.json', content)
+
+      expect(result.suites.map(suite => suite.name)).toEqual(trackedFiles)
+      const errors = result.suites.map(suite => suite.groups[0].tests[0].error)
+      expect(errors).toMatchObject(trackedFiles.map(file => ({path: file, line: 7})))
+      expect(getReport([result])).not.toMatch(/\/home\/one|\/builds\/two/)
+    })
   })
 
   it('report does not include a title by default', async () => {

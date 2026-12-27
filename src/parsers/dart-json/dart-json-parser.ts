@@ -9,6 +9,7 @@ import {
   TestStartEvent,
   TestDoneEvent,
   ErrorEvent,
+  isStartEvent,
   isSuiteEvent,
   isGroupEvent,
   isTestStartEvent,
@@ -31,7 +32,7 @@ import {
 class TestRun {
   constructor(
     readonly path: string,
-    readonly suites: TestSuite[],
+    readonly runs: TestSuite[][],
     readonly success: boolean,
     readonly time: number
   ) {}
@@ -108,13 +109,21 @@ export class DartJsonParser implements TestParser {
       })
       .filter(evt => evt != null) as ReportEvent[]
 
-    let success = false
+    let success: boolean | undefined
     let totalTime = 0
-    const suites: {[id: number]: TestSuite} = {}
-    const tests: {[id: number]: TestCase} = {}
+    let suites: {[id: number]: TestSuite} = {}
+    let tests: {[id: number]: TestCase} = {}
+    const runs = [suites]
 
     for (const evt of events) {
-      if (isSuiteEvent(evt)) {
+      if (isStartEvent(evt)) {
+        // The file may contain the output of several runs, and ids are only unique within one run
+        if (Object.keys(suites).length > 0) {
+          suites = {}
+          tests = {}
+          runs.push(suites)
+        }
+      } else if (isSuiteEvent(evt)) {
         suites[evt.suite.id] = new TestSuite(evt.suite)
       } else if (isGroupEvent(evt)) {
         suites[evt.group.suiteID].groups[evt.group.id] = new TestGroup(evt.group)
@@ -134,17 +143,26 @@ export class DartJsonParser implements TestParser {
       } else if (isMessageEvent(evt) && tests[evt.testID]) {
         tests[evt.testID].print.push(evt)
       } else if (isDoneEvent(evt)) {
-        success = evt.success
-        totalTime = evt.time
+        success = (success ?? true) && evt.success
+        totalTime += evt.time
       }
     }
 
-    return new TestRun(path, Object.values(suites), success, totalTime)
+    return new TestRun(
+      path,
+      runs.map(run => Object.values(run)),
+      success ?? false,
+      totalTime
+    )
   }
 
   private getTestRunResult(tr: TestRun): TestRunResult {
-    const suites = tr.suites.map(s => {
-      return new TestSuiteResult(this.getRelativePath(s.suite.path), this.getGroups(s))
+    const suites = tr.runs.flatMap((run, i) => {
+      if (i > 0) {
+        // Runs may come from different checkouts, so infer the root of each one
+        this.assumedWorkDir = undefined
+      }
+      return run.map(s => new TestSuiteResult(this.getRelativePath(s.suite.path), this.getGroups(s)))
     })
 
     return new TestRunResult(tr.path, suites, tr.time)
