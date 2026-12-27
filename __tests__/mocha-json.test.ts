@@ -116,8 +116,7 @@ describe('mocha-json tests', () => {
     expect(result).toMatchSnapshot()
 
     const report = getReport([result])
-    fs.mkdirSync(path.dirname(outputPath), {recursive: true})
-    fs.writeFileSync(outputPath, report)
+    expect(report).toBe(fs.readFileSync(outputPath, {encoding: 'utf8'}))
   })
 
   it('report from mochajs/mocha test results matches snapshot', async () => {
