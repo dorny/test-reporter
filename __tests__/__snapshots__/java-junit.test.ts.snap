@@ -7028,3 +7028,41 @@ TestRunResult {
   "totalTime": 16082.687,
 }
 `;
+
+exports[`java-junit tests reports aborted tests as skipped in Ant junitlauncher output 1`] = `
+TestRunResult {
+  "path": "fixtures/java-junit-ant.xml",
+  "suites": [
+    TestSuiteResult {
+      "groups": [
+        TestGroupResult {
+          "name": "",
+          "tests": [
+            TestCaseResult {
+              "error": undefined,
+              "name": "checkout()",
+              "result": "skipped",
+              "time": 480,
+            },
+            TestCaseResult {
+              "error": undefined,
+              "name": "subtotal()",
+              "result": "success",
+              "time": 902,
+            },
+            TestCaseResult {
+              "error": undefined,
+              "name": "refund()",
+              "result": "skipped",
+              "time": 0,
+            },
+          ],
+        },
+      ],
+      "name": "CartTest",
+      "totalTime": 6811,
+    },
+  ],
+  "totalTime": 6811,
+}
+`;
