@@ -59965,6 +59965,11 @@ function parseNetDuration(str) {
     const [_, hourStr, minStr, secStr] = durationMatch;
     return (parseInt(hourStr) * 3600 + parseInt(minStr) * 60 + parseFloat(secStr)) * 1000;
 }
+// Converts a number of seconds to milliseconds, or returns undefined when there is no valid number
+function parseSeconds(str) {
+    const seconds = parseFloat(str ?? '');
+    return isNaN(seconds) ? undefined : seconds * 1000;
+}
 function parseIsoDate(str) {
     const isoDateRe = /^\d{4}-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d\.\d+([+-][0-2]\d:[0-5]\d|Z)$/;
     if (str === undefined || !isoDateRe.test(str)) {
@@ -61289,6 +61294,7 @@ function parseClassLoaderAndModule(maybeClassLoaderAndModuleNameAndVersion) {
 
 
 
+
 class JavaJunitParser {
     options;
     trackedFiles;
@@ -61335,9 +61341,7 @@ class JavaJunitParser {
     getTestRunResult(filePath, junit) {
         const suites = [];
         this.collectSuites(suites, junit.testsuites.testsuite ?? []);
-        const seconds = parseFloat(junit.testsuites.$?.time);
-        const time = isNaN(seconds) ? undefined : seconds * 1000;
-        return new TestRunResult(filePath, suites, time);
+        return new TestRunResult(filePath, suites, parseSeconds(junit.testsuites.$?.time));
     }
     collectSuites(results, testsuites, parentName = '') {
         for (const ts of testsuites) {
@@ -61345,8 +61349,7 @@ class JavaJunitParser {
             const ownName = ts.$.name.trim();
             const name = parentName ? `${parentName} › ${ownName}` : ownName;
             if (ts.testcase && ts.testcase.length > 0) {
-                const time = parseFloat(ts.$.time) * 1000;
-                results.push(new TestSuiteResult(name, this.getGroups(ts), time));
+                results.push(new TestSuiteResult(name, this.getGroups(ts), parseSeconds(ts.$.time)));
             }
             if (ts.testsuite) {
                 this.collectSuites(results, ts.testsuite, name);
@@ -61374,7 +61377,7 @@ class JavaJunitParser {
             const tests = grp.tests.map(tc => {
                 const name = tc.$.name.trim();
                 const result = this.getTestCaseResult(tc);
-                const time = parseFloat(tc.$.time) * 1000;
+                const time = parseSeconds(tc.$.time) ?? 0;
                 const error = this.getTestCaseError(tc);
                 return new TestCaseResult(name, result, time, error);
             });
@@ -61410,10 +61413,9 @@ class JavaJunitParser {
         }
         let message;
         if (typeof failure === 'object') {
-            message = failure.$.message;
-            if (failure.$?.type) {
-                message = failure.$.type + ': ' + message;
-            }
+            // Surefire leaves out message when the exception has none, and type is optional too
+            const { type, message: text } = failure.$ ?? {};
+            message = type && text ? `${type}: ${text}` : text || type;
         }
         return {
             path: filePath,

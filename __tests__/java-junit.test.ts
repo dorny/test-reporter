@@ -251,4 +251,41 @@ describe('java-junit tests', () => {
     // Report should have the title as the first line
     expect(report).toMatch(/^# My Custom Title\n/)
   })
+
+  it('reports the exception type when Surefire writes no message', async () => {
+    // Written by Surefire 3.2.5 for a test that calls Objects.requireNonNull(null)
+    const fixturePath = path.join(__dirname, 'fixtures', 'external', 'java', 'TEST-com.example.CartTest.xml')
+    const content = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const parser = new JavaJunitParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse('TEST-com.example.CartTest.xml', content)
+    const report = getReport([result])
+
+    expect(report).toContain('❌ nullItem\n\tjava.lang.NullPointerException\n✅ total')
+    expect(report).toContain('45ms')
+  })
+
+  it('handles missing time and message attributes', async () => {
+    const content = `<testsuite name="CartTest">
+      <testcase name="total" classname="CartTest" time="0.5"/>
+      <testcase name="refund" classname="CartTest"><skipped/></testcase>
+      <testcase name="empty" classname="CartTest" time="0.25">
+        <failure type="java.lang.NullPointerException">java.lang.NullPointerException
+	at com.example.CartTest.empty(CartTest.java:12)</failure>
+      </testcase>
+    </testsuite>`
+
+    const parser = new JavaJunitParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse('TEST-CartTest.xml', content)
+
+    const [total, refund, empty] = result.suites[0].groups[0].tests
+    expect([total.time, refund.time, empty.time]).toEqual([500, 0, 250])
+    expect(result.suites[0].time).toBe(750)
+    expect(result.time).toBe(750)
+    expect(empty.error?.message).toBe('java.lang.NullPointerException')
+
+    const report = getReport([result])
+    expect(report).not.toContain('NaN')
+    expect(report).not.toContain('undefined')
+  })
 })

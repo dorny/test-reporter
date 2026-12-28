@@ -5,6 +5,7 @@ import {parseStringPromise} from 'xml2js'
 import {JunitReport, SingleSuiteReport, TestCase, TestSuite} from './java-junit-types.js'
 import {parseStackTraceElement} from './java-stack-trace-element-parser.js'
 import {normalizeFilePath} from '../../utils/path-utils.js'
+import {parseSeconds} from '../../utils/parse-utils.js'
 
 import {
   TestExecutionResult,
@@ -64,9 +65,7 @@ export class JavaJunitParser implements TestParser {
     const suites: TestSuiteResult[] = []
     this.collectSuites(suites, junit.testsuites.testsuite ?? [])
 
-    const seconds = parseFloat(junit.testsuites.$?.time)
-    const time = isNaN(seconds) ? undefined : seconds * 1000
-    return new TestRunResult(filePath, suites, time)
+    return new TestRunResult(filePath, suites, parseSeconds(junit.testsuites.$?.time))
   }
 
   private collectSuites(results: TestSuiteResult[], testsuites: TestSuite[], parentName = ''): void {
@@ -75,8 +74,7 @@ export class JavaJunitParser implements TestParser {
       const ownName = ts.$.name.trim()
       const name = parentName ? `${parentName} › ${ownName}` : ownName
       if (ts.testcase && ts.testcase.length > 0) {
-        const time = parseFloat(ts.$.time) * 1000
-        results.push(new TestSuiteResult(name, this.getGroups(ts), time))
+        results.push(new TestSuiteResult(name, this.getGroups(ts), parseSeconds(ts.$.time)))
       }
       if (ts.testsuite) {
         this.collectSuites(results, ts.testsuite, name)
@@ -107,7 +105,7 @@ export class JavaJunitParser implements TestParser {
       const tests = grp.tests.map(tc => {
         const name = tc.$.name.trim()
         const result = this.getTestCaseResult(tc)
-        const time = parseFloat(tc.$.time) * 1000
+        const time = parseSeconds(tc.$.time) ?? 0
         const error = this.getTestCaseError(tc)
         return new TestCaseResult(name, result, time, error)
       })
@@ -147,10 +145,9 @@ export class JavaJunitParser implements TestParser {
 
     let message
     if (typeof failure === 'object') {
-      message = failure.$.message
-      if (failure.$?.type) {
-        message = failure.$.type + ': ' + message
-      }
+      // Surefire leaves out message when the exception has none, and type is optional too
+      const {type, message: text} = failure.$ ?? {}
+      message = type && text ? `${type}: ${text}` : text || type
     }
     return {
       path: filePath,

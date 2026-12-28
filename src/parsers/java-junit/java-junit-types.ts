@@ -32,7 +32,7 @@ export interface TestCase {
     classname: string
     file?: string
     name: string
-    time: string
+    time?: string
   }
   failure?: string | Failure[]
   error?: string | Failure[]
@@ -43,6 +43,6 @@ export interface Failure {
   _: string
   $: {
     type?: string
-    message: string
+    message?: string
   }
 }

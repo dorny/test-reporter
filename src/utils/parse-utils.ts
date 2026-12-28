@@ -9,6 +9,12 @@ export function parseNetDuration(str: string): number {
   return (parseInt(hourStr) * 3600 + parseInt(minStr) * 60 + parseFloat(secStr)) * 1000
 }
 
+// Converts a number of seconds to milliseconds, or returns undefined when there is no valid number
+export function parseSeconds(str: string | undefined): number | undefined {
+  const seconds = parseFloat(str ?? '')
+  return isNaN(seconds) ? undefined : seconds * 1000
+}
+
 export function parseIsoDate(str: string): Date {
   const isoDateRe = /^\d{4}-[01]\d-[0-3]\dT[0-2]\d:[0-5]\d:[0-5]\d\.\d+([+-][0-2]\d:[0-5]\d|Z)$/
   if (str === undefined || !isoDateRe.test(str)) {
