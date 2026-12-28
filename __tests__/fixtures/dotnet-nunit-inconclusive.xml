@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" name="DotnetTests.Inconclusive.dll" fullname="C:/src/inconclusive/bin/Debug/net7.0/DotnetTests.Inconclusive.dll" testcasecount="4" result="Skipped" label="Ignored" start-time="2026-12-28T05:46:55.7970266Z" end-time="2026-12-28T05:46:55.8519389Z" duration="0.054878" total="4" passed="1" failed="0" inconclusive="2" skipped="1" warnings="0" asserts="1" random-seed="1223809051">
+  <command-line><![CDATA[C:/src/inconclusive\bin\Debug\net7.0\DotnetTests.Inconclusive.dll --result=out.xml --noheader]]></command-line>
+  <filter />
+  <test-suite type="Assembly" id="1005" name="DotnetTests.Inconclusive.dll" fullname="C:/src/inconclusive/bin/Debug/net7.0/DotnetTests.Inconclusive.dll" runstate="Runnable" testcasecount="4" result="Skipped" label="Ignored" site="Child" start-time="2026-12-28T05:46:55.7970266Z" end-time="2026-12-28T05:46:55.8519389Z" duration="0.054878" total="4" passed="1" failed="0" warnings="0" inconclusive="2" skipped="1" asserts="1">
+    <environment framework-version="3.14.0.0" clr-version="7.0.5" os-version="Microsoft Windows 10.0.26300" platform="Win32NT" cwd="C:/src/inconclusive" machine-name="PC" user="user" user-domain="PC" culture="en-IN" uiculture="en-US" os-architecture="x64" />
+    <settings>
+      <setting name="WorkDirectory" value="C:/src/inconclusive" />
+      <setting name="NumberOfTestWorkers" value="8" />
+    </settings>
+    <properties>
+      <property name="_PID" value="13680" />
+      <property name="_APPDOMAIN" value="DotnetTests.Inconclusive" />
+    </properties>
+    <reason>
+      <message><![CDATA[One or more child tests were ignored]]></message>
+    </reason>
+    <test-suite type="TestSuite" id="1006" name="DotnetTests" fullname="DotnetTests" runstate="Runnable" testcasecount="4" result="Skipped" label="Ignored" site="Child" start-time="2026-12-28T05:46:55.8017741Z" end-time="2026-12-28T05:46:55.8519351Z" duration="0.050161" total="4" passed="1" failed="0" warnings="0" inconclusive="2" skipped="1" asserts="1">
+      <reason>
+        <message><![CDATA[One or more child tests were ignored]]></message>
+      </reason>
+      <test-suite type="TestSuite" id="1007" name="Inconclusive" fullname="DotnetTests.Inconclusive" runstate="Runnable" testcasecount="4" result="Skipped" label="Ignored" site="Child" start-time="2026-12-28T05:46:55.8021204Z" end-time="2026-12-28T05:46:55.8519219Z" duration="0.049802" total="4" passed="1" failed="0" warnings="0" inconclusive="2" skipped="1" asserts="1">
+        <reason>
+          <message><![CDATA[One or more child tests were ignored]]></message>
+        </reason>
+        <test-suite type="TestFixture" id="1000" name="CalculatorTests" fullname="DotnetTests.Inconclusive.CalculatorTests" classname="DotnetTests.Inconclusive.CalculatorTests" runstate="Runnable" testcasecount="4" result="Skipped" label="Ignored" site="Child" start-time="2026-12-28T05:46:55.8030982Z" end-time="2026-12-28T05:46:55.8516103Z" duration="0.048512" total="4" passed="1" failed="0" warnings="0" inconclusive="2" skipped="1" asserts="1">
+          <reason>
+            <message><![CDATA[One or more child tests were ignored]]></message>
+          </reason>
+          <test-case id="1003" name="Failed_Assumption_Test" fullname="DotnetTests.Inconclusive.CalculatorTests.Failed_Assumption_Test" methodname="Failed_Assumption_Test" classname="DotnetTests.Inconclusive.CalculatorTests" runstate="Runnable" seed="650807922" result="Inconclusive" start-time="2026-12-28T05:46:55.8049085Z" end-time="2026-12-28T05:46:55.8467931Z" duration="0.041980" asserts="0">
+            <reason>
+              <message><![CDATA[  Needs the service
+  Expected: 2
+  But was:  1
+]]></message>
+            </reason>
+          </test-case>
+          <test-case id="1002" name="Inconclusive_Test" fullname="DotnetTests.Inconclusive.CalculatorTests.Inconclusive_Test" methodname="Inconclusive_Test" classname="DotnetTests.Inconclusive.CalculatorTests" runstate="Runnable" seed="1211263610" result="Inconclusive" start-time="2026-12-28T05:46:55.8486116Z" end-time="2026-12-28T05:46:55.8497137Z" duration="0.001102" asserts="0">
+            <reason>
+              <message><![CDATA[No network]]></message>
+            </reason>
+          </test-case>
+          <test-case id="1001" name="Passing_Test" fullname="DotnetTests.Inconclusive.CalculatorTests.Passing_Test" methodname="Passing_Test" classname="DotnetTests.Inconclusive.CalculatorTests" runstate="Runnable" seed="703263553" result="Passed" start-time="2026-12-28T05:46:55.8497567Z" end-time="2026-12-28T05:46:55.8503100Z" duration="0.000553" asserts="1" />
+          <test-case id="1004" name="Skipped_Test" fullname="DotnetTests.Inconclusive.CalculatorTests.Skipped_Test" methodname="Skipped_Test" classname="DotnetTests.Inconclusive.CalculatorTests" runstate="Ignored" seed="240154230" result="Skipped" label="Ignored" start-time="2026-12-28T05:46:55.8503236Z" end-time="2026-12-28T05:46:55.8507062Z" duration="0.000383" asserts="0">
+            <properties>
+              <property name="_SKIPREASON" value="Skipped test" />
+            </properties>
+            <reason>
+              <message><![CDATA[Skipped test]]></message>
+            </reason>
+          </test-case>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

@@ -121,4 +121,40 @@ describe('dotnet-nunit tests', () => {
     // Report should have the title as the first line
     expect(report).toMatch(/^# My Custom Title\n/)
   })
+
+  it('counts inconclusive tests from an NUnit run as skipped in the report', async () => {
+    // Written by NUnitLite 3.14: one passed, one ignored and two inconclusive tests (Assert.Inconclusive, Assume.That)
+    const fixturePath = path.join(__dirname, 'fixtures', 'dotnet-nunit-inconclusive.xml')
+    const content = fs.readFileSync(fixturePath, {encoding: 'utf8'})
+
+    const parser = new DotnetNunitParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse('dotnet-nunit-inconclusive.xml', content)
+    expect([result.passed, result.skipped, result.failed]).toEqual([1, 3, 0])
+
+    const report = getReport([result])
+    expect(report).toContain(
+      '**4** tests were completed in **55ms** with **1** passed, **0** failed and **3** skipped.'
+    )
+    expect(report).toContain('⚪ Inconclusive_Test')
+    expect(report).toContain('⚪ Failed_Assumption_Test')
+  })
+
+  it('reports inconclusive tests as skipped', async () => {
+    const content = `<test-run duration="0.2">
+      <test-suite type="Assembly" name="Tests.dll">
+        <test-suite type="TestFixture" name="CalculatorTests">
+          <test-case name="Passes" result="Passed" duration="0.1"/>
+          <test-case name="NeedsNetwork" result="Inconclusive" duration="0.1">
+            <reason><message><![CDATA[No network]]></message></reason>
+          </test-case>
+        </test-suite>
+      </test-suite>
+    </test-run>`
+
+    const parser = new DotnetNunitParser({parseErrors: true, trackedFiles: []})
+    const result = await parser.parse('results.xml', content)
+
+    expect([result.passed, result.skipped, result.failed]).toEqual([1, 1, 0])
+    expect(result.suites[0].groups[0].tests[1].result).toBe('skipped')
+  })
 })
