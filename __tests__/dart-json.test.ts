@@ -189,8 +189,25 @@ describe('dart-json tests', () => {
     expect(hangs.error).toEqual({
       path: 'test/hang_test.dart',
       line: 8,
-      message: 'Test did not complete',
+      message: 'Test did not complete\nwaiting',
       details: 'waiting'
     })
+
+    const report = getReport([result])
+    expect(report).toContain('Test did not complete\n\twaiting')
+  })
+
+  it('reports a test that never finished and printed nothing', async () => {
+    const events = [
+      {suite: {id: 0, platform: 'vm', path: 'test/hang_test.dart'}, type: 'suite', time: 0},
+      {group: {id: 1, suiteID: 0, parentID: null, name: '', line: null, url: null}, type: 'group', time: 1},
+      {test: {id: 2, name: 'hangs', suiteID: 0, groupIDs: [1], line: 4, url: 'x'}, type: 'testStart', time: 2}
+    ]
+    const content = events.map(e => JSON.stringify(e)).join('\n')
+
+    const parser = new DartJsonParser({parseErrors: true, trackedFiles: []}, 'dart')
+    const result = await parser.parse('results.json', content)
+
+    expect(result.suites[0].groups[0].tests[0].error?.message).toBe('Test did not complete')
   })
 })

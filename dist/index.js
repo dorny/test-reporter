@@ -60727,7 +60727,10 @@ class DartJsonParser {
             .join('\n');
         const details = [print, stackTrace].filter(str => str !== '').join('\n');
         const src = this.exceptionThrowSource(details, trackedFiles);
-        const message = test.error ? this.getErrorMessage(test.error.error, print) : 'Test did not complete';
+        const message = test.error
+            ? this.getErrorMessage(test.error.error, print)
+            : // The report shows only the message, so the output goes there to tell where the test got stuck
+                ['Test did not complete', print].filter(str => str !== '').join('\n');
         let path;
         let line;
         if (src !== undefined) {
