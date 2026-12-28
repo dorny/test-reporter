@@ -60608,16 +60608,14 @@ class TestCase {
     testDone;
     error;
     get result() {
-        if (this.testDone?.skipped) {
-            return 'skipped';
-        }
-        if (this.testDone?.result === 'success') {
-            return 'success';
-        }
-        if (this.testDone?.result === 'error' || this.testDone?.result === 'failure') {
+        // A run that is killed or crashes leaves its running tests without a testDone event
+        if (this.testDone === undefined) {
             return 'failed';
         }
-        return undefined;
+        if (this.testDone.skipped) {
+            return 'skipped';
+        }
+        return this.testDone.result === 'success' ? 'success' : 'failed';
     }
     get time() {
         return this.testDone !== undefined ? this.testDone.time - this.testStart.time : 0;
@@ -60722,7 +60720,7 @@ class DartJsonParser {
         return results;
     }
     getError(testSuite, test) {
-        if (!this.options.parseErrors || !test.error) {
+        if (!this.options.parseErrors || (!test.error && test.testDone)) {
             return undefined;
         }
         const { trackedFiles } = this.options;
@@ -60733,7 +60731,10 @@ class DartJsonParser {
             .join('\n');
         const details = [print, stackTrace].filter(str => str !== '').join('\n');
         const src = this.exceptionThrowSource(details, trackedFiles);
-        const message = this.getErrorMessage(test.error?.error ?? '', print);
+        const message = test.error
+            ? this.getErrorMessage(test.error.error, print)
+            : // The report shows only the message, so the output goes there to tell where the test got stuck
+                ['Test did not complete', print].filter(str => str !== '').join('\n');
         let path;
         let line;
         if (src !== undefined) {
