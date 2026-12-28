@@ -239,18 +239,24 @@ export class NetteTesterJunitParser implements TestParser {
 
   /**
    * Extract file path and line number from error details.
-   * Matches Nette Tester traces like: in tests/Framework/Assert.phpt(123)
-   * and patterns like: /path/to/file.phpt:123 or /path/to/file.php:456
+   * Matches the frames of a Nette Tester trace like: in tests/Framework/Assert.phpt(123) Tester\Assert::same()
+   * Without one, it matches patterns like: /path/to/file.phpt:123 or /path/to/file.php:456
    */
   private extractFileAndLine(details: string, testFile: string): {filePath: string; line: number} | undefined {
     const lines = details.split(/\r?\n/)
 
-    for (const str of lines) {
-      const match = str.match(/((?:[A-Za-z]:)?[^\s:()]+?\.(?:php|phpt))(?::(\d+)|\((\d+)\))/)
-      if (match) {
-        const filePath = this.getTrackedFile(normalizeFilePath(match[1]), testFile)
-        if (filePath) {
-          return {filePath, line: parseInt(match[2] ?? match[3])}
+    // The message comes before the trace and can name other files, so look for a frame first
+    for (const pattern of [
+      /^in ((?:[A-Za-z]:)?[^:()]+?\.(?:php|phpt))\((\d+)\)/,
+      /((?:[A-Za-z]:)?[^\s:()]+?\.(?:php|phpt)):(\d+)/
+    ]) {
+      for (const str of lines) {
+        const match = str.match(pattern)
+        if (match) {
+          const filePath = this.getTrackedFile(normalizeFilePath(match[1]), testFile)
+          if (filePath) {
+            return {filePath, line: parseInt(match[2])}
+          }
         }
       }
     }

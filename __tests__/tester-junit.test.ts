@@ -208,6 +208,21 @@ describe('tester-junit tests', () => {
     expect(result.suites[0].groups[0].tests[0].error).toMatchObject({path: testFile, line: 12})
   })
 
+  it.each(['tests/A.phpt(3)', 'see tests/A.phpt(3) for more', 'tests/A.phpt:3', 'thrown in tests/A.phpt(3)'])(
+    'links to the failing line when the message has "%s"',
+    async text => {
+      const testFile = 'tests/A.phpt'
+      const content = `<testsuites><testsuite tests="1" time="0.1">
+        <testcase classname="${testFile}" name="${testFile}"><failure message="Failed: '${text}' should be&#10;${text}&#10;&#10;in repo/tests/A.phpt(12) Tester\\Assert::same()"/></testcase>
+      </testsuite></testsuites>`
+
+      const parser = new NetteTesterJunitParser({parseErrors: true, trackedFiles: [testFile]})
+      const result = await parser.parse('report.xml', content)
+
+      expect(result.suites[0].groups[0].tests[0].error).toMatchObject({path: testFile, line: 12})
+    }
+  )
+
   it('correctly identifies skipped tests', async () => {
     const fixturePath = path.join(__dirname, 'fixtures', 'nette-tester', 'tester-v1.7-report.xml')
     const filePath = normalizeFilePath(path.relative(__dirname, fixturePath))
