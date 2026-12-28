@@ -7,7 +7,8 @@ import {decodeReportBytes} from '../utils/text-decoder.js'
 export class LocalFileProvider implements InputProvider {
   constructor(
     readonly name: string,
-    readonly pattern: string[]
+    readonly pattern: string[],
+    readonly repoRoot?: string
   ) {}
 
   async load(): Promise<ReportInput> {
@@ -25,6 +26,6 @@ export class LocalFileProvider implements InputProvider {
   }
 
   async listTrackedFiles(): Promise<string[]> {
-    return listFiles()
+    return listFiles(this.repoRoot)
   }
 }
