@@ -38,8 +38,9 @@ export function getAnnotations(results: TestRunResult[], maxCount: number): Anno
       for (const tg of ts.groups) {
         for (const tc of tg.tests) {
           const err = tc.error
-          // A skipped test can have an error too: the golang-json parser keeps the skip reason there
-          if (err === undefined || tc.result !== 'failed') {
+          // A skipped test can have an error too: the golang-json parser keeps the skip reason there.
+          // Tests without a result stay in: Dart can report an error and stop before the test is done.
+          if (err === undefined || tc.result === 'skipped') {
             continue
           }
           const path = err.path ?? tr.path

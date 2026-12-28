@@ -1,5 +1,12 @@
+import * as fs from 'fs'
+import {dirname, join} from 'path'
+import {fileURLToPath} from 'url'
+import {DartJsonParser} from '../../src/parsers/dart-json/dart-json-parser.js'
+import {GolangJsonParser} from '../../src/parsers/golang-json/golang-json-parser.js'
 import {getAnnotations} from '../../src/report/get-annotations.js'
 import {TestCaseResult, TestGroupResult, TestRunResult, TestSuiteResult} from '../../src/test-results.js'
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures')
 
 function createTestResult(path: string, failed: number): TestRunResult {
   const tests: TestCaseResult[] = []
@@ -46,5 +53,47 @@ describe('getAnnotations', () => {
     const annotations = getAnnotations([new TestRunResult('golang.json', [suite])], 1)
 
     expect(annotations.map(a => a.title)).toEqual(['test-suite ► failed-test'])
+  })
+
+  it('does not annotate the skipped tests of a Go report', async () => {
+    const content = fs.readFileSync(join(fixtures, 'golang-json.json'), {encoding: 'utf8'})
+    const parser = new GolangJsonParser({parseErrors: true, trackedFiles: ['calculator_test.go']})
+    const result = await parser.parse('golang-json.json', content)
+    const tests = result.suites.flatMap(s => s.groups).flatMap(g => g.tests)
+    const failed = tests.filter(t => t.result === 'failed' && t.error)
+    expect(tests.filter(t => t.result === 'skipped' && t.error)).not.toHaveLength(0)
+
+    const annotations = getAnnotations([result], 50)
+
+    expect(annotations).toHaveLength(failed.length)
+    expect(annotations.map(a => a.raw_details).join()).not.toContain('skipping test')
+  })
+
+  it('annotates the error of a Dart test that did not finish', async () => {
+    // The run ends after the error, so there is no testDone event
+    const content = [
+      {type: 'suite', suite: {id: 0, platform: 'vm', path: 'test/main_test.dart'}},
+      {type: 'group', group: {id: 1, suiteID: 0, name: '', line: null, url: null}},
+      {
+        type: 'testStart',
+        test: {id: 2, name: 'unfinished', suiteID: 0, groupIDs: [1], line: 5, url: 'file:///test/main_test.dart'}
+      },
+      {
+        type: 'error',
+        testID: 2,
+        error: 'Connection closed',
+        stackTrace: 'test/main_test.dart 6:7  main',
+        isFailure: false
+      }
+    ]
+      .map(event => JSON.stringify({...event, time: 0}))
+      .join('\n')
+    const parser = new DartJsonParser({parseErrors: true, trackedFiles: ['test/main_test.dart']}, 'dart')
+    const result = await parser.parse('dart.json', content)
+    expect(result.suites[0].groups[0].tests[0].result).toBeUndefined()
+
+    expect(getAnnotations([result], 50)).toMatchObject([
+      {path: 'test/main_test.dart', start_line: 6, title: 'test/main_test.dart ► unfinished'}
+    ])
   })
 })
