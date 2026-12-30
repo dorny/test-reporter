@@ -73,7 +73,7 @@ export interface Output {
 }
 export interface ErrorInfo {
   Message: string[]
-  StackTrace: string[]
+  StackTrace?: string[]
 }
 
 // VSTest writes any of its TestOutcome values here. Besides the three named
