@@ -84,7 +84,7 @@ describe('dotnet-trx tests', () => {
     const result = await parser.parse(filePath, fileContent)
 
     expect(result.failed).toBe(1)
-    const message = 'Test exceeded Timeout value of 1000ms'
+    const message = "Test 'Slow_Test' timed out after 1000ms"
     expect(result.suites[0].groups[0].tests[0].error).toMatchObject({message, details: message})
     expect(getReport([result])).toContain(message)
   })

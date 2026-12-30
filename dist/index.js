@@ -61088,7 +61088,7 @@ class DotnetTrxParser {
         if (!Array.isArray(error.Message) || error.Message.length === 0) {
             return undefined;
         }
-        // StackTrace is left out when the test framework has none, e.g. for a NUnit test that exceeds its timeout
+        // StackTrace is left out when the test framework has none, e.g. for an MSTest test that exceeds its timeout
         const stackTrace = error.StackTrace?.[0] ?? '';
         const message = stackTrace ? `${error.Message[0]}\n${stackTrace}` : error.Message[0];
         let path;
