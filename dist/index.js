@@ -1763,14 +1763,25 @@ exports["default"] = Settings;
 /***/ 1316
 (module, __unused_webpack_exports, __nccwpck_require__) {
 
+const nodeFs = __nccwpck_require__(9896);
 const Utils = __nccwpck_require__(5391);
 const pth = __nccwpck_require__(6928);
 const ZipEntry = __nccwpck_require__(2609);
 const ZipFile = __nccwpck_require__(6991);
+const Extractor = __nccwpck_require__(9507);
 
 const get_Bool = (...val) => Utils.findLast(val, (c) => typeof c === "boolean");
 const get_Str = (...val) => Utils.findLast(val, (c) => typeof c === "string");
+const get_Pass = (...val) => Utils.findLast(val, (c) => typeof c === "string" || Buffer.isBuffer(c));
 const get_Fun = (...val) => Utils.findLast(val, (c) => typeof c === "function");
+
+// methods to encrypt files, with the strength of the key for AES
+const encryptionMethods = new Map([
+    ["aes256", 3],
+    ["aes192", 2],
+    ["aes128", 1],
+    ["zipcrypto", 0]
+]);
 
 const defaultOptions = {
     // option "noSort" : if true it disables files sorting
@@ -1780,7 +1791,9 @@ const defaultOptions = {
     // default method is none
     method: Utils.Constants.NONE,
     // file system
-    fs: null
+    fs: null,
+    // refuse to read archives whose files are larger than this when unpacked, in bytes
+    maxSize: Infinity
 };
 
 module.exports = function (/**String*/ input, /** object */ options) {
@@ -1791,16 +1804,19 @@ module.exports = function (/**String*/ input, /** object */ options) {
 
     // test input variable
     if (input && "object" === typeof input) {
-        // if value is not buffer we accept it to be object with options
-        if (!(input instanceof Uint8Array)) {
+        // if value is not zip data we accept it to be object with options
+        if (!(input instanceof Uint8Array || input instanceof ArrayBuffer)) {
             Object.assign(opts, input);
             input = opts.input ? opts.input : undefined;
             if (opts.input) delete opts.input;
         }
 
-        // if input is buffer
-        if (Buffer.isBuffer(input)) {
-            inBuffer = input;
+        // wrap the data without copying it
+        if (input instanceof ArrayBuffer) input = Buffer.from(input);
+
+        // if input is buffer or Uint8Array
+        if (Buffer.isBuffer(input) || input instanceof Uint8Array) {
+            inBuffer = Buffer.isBuffer(input) ? input : Buffer.from(input.buffer, input.byteOffset, input.byteLength);
             opts.method = Utils.Constants.BUFFER;
             input = undefined;
         }
@@ -1809,19 +1825,27 @@ module.exports = function (/**String*/ input, /** object */ options) {
     // assign options
     Object.assign(opts, options);
 
+    if (opts.maxSize === undefined || opts.maxSize === null) opts.maxSize = Infinity;
+    if (typeof opts.maxSize !== "number" || !(opts.maxSize >= 0)) throw Utils.Errors.INVALID_MAX_SIZE();
+
+    opts.encryption = null; // see setPassword
+
     // instanciate utils filesystem
     const filetools = new Utils(opts);
+    const extractor = new Extractor(filetools);
 
     // Restore the archived permissions on extracted directories. This has to run
     // after a directory's contents are written: applying a restrictive mode
     // (e.g. 0o500) up front would stop us writing the files it contains. Applying
     // the deepest paths first keeps parent directories traversable while their
     // children are updated (issue #530).
-    const applyDirAttributes = (dirEntries) => {
+    // Entries like "./" resolve to the target folder itself, which belongs to the caller.
+    const applyDirAttributes = (dirEntries, targetPath) => {
+        const root = pth.resolve(targetPath);
         dirEntries
-            .filter((d) => d.attr)
+            .filter((d) => d.attr && pth.resolve(d.path) !== root)
             .sort((a, b) => b.path.length - a.path.length)
-            .forEach((d) => filetools.fs.chmodSync(d.path, d.attr));
+            .forEach((d) => extractor.setFolderMode(root, d.path, d.attr));
     };
 
     if (typeof opts.decoder !== "object" || typeof opts.decoder.encode !== "function" || typeof opts.decoder.decode !== "function") {
@@ -1844,6 +1868,27 @@ module.exports = function (/**String*/ input, /** object */ options) {
     const _zip = new ZipFile(inBuffer, opts);
 
     const { canonical, sanitize, zipnamefix } = Utils;
+
+    // Windows does not allow these characters in names, and with a colon the content would
+    // be written to a hidden stream of another file. Replace them like other tools do. A
+    // custom file system may allow them. NUL bytes are refused on every system.
+    function replaceInvalid(/**String*/ name) {
+        return Utils.isWin && filetools.fs === nodeFs ? name.replace(/[\x01-\x1f:*?"<>|]/g, "_") : name;
+    }
+
+    // path of an extracted entry, relative to the target folder
+    const extractedName = (name) => canonical(replaceInvalid(name));
+
+    // Files that only get the same name by replacing characters would overwrite each other
+    function rejectSameNames(/**Array*/ names) {
+        const seen = new Map(); // Windows ignores the case
+        for (const name of names) {
+            const key = extractedName(name).toLowerCase();
+            const isReplaced = replaceInvalid(name) !== name;
+            if (seen.has(key) && (isReplaced || seen.get(key))) throw Utils.Errors.DUPLICATE_ENTRY(`"${name}"`);
+            seen.set(key, isReplaced);
+        }
+    }
 
     function getEntry(/**Object*/ entry) {
         if (entry && _zip) {
@@ -1871,6 +1916,8 @@ module.exports = function (/**String*/ input, /** object */ options) {
             // if filter is RegExp wrap it
             return (function (rx) {
                 return function (filename) {
+                    // with the g or y flag test() continues where the last match ended
+                    rx.lastIndex = 0;
                     return rx.test(filename);
                 };
             })(filterfn);
@@ -1916,13 +1963,14 @@ module.exports = function (/**String*/ input, /** object */ options) {
          * Asynchronous readFile
          * @param {ZipEntry|string} entry ZipEntry object or String with the full path of the entry
          * @param {callback} callback
+         * @param {Buffer|string} [pass] - password
          *
          * @return Buffer or Null in case of error
          */
-        readFileAsync: function (entry, callback) {
+        readFileAsync: function (entry, callback, pass) {
             var item = getEntry(entry);
             if (item) {
-                item.getDataAsync(callback);
+                item.getDataAsync(callback, pass);
             } else {
                 callback(null, "getEntry failed for:" + entry);
             }
@@ -1932,13 +1980,14 @@ module.exports = function (/**String*/ input, /** object */ options) {
          * Extracts the given entry from the archive and returns the content as plain text in the given encoding
          * @param {ZipEntry|string} entry - ZipEntry object or String with the full path of the entry
          * @param {string} encoding - Optional. If no encoding is specified utf8 is used
+         * @param {Buffer|string} [pass] - password
          *
          * @return String
          */
-        readAsText: function (entry, encoding) {
+        readAsText: function (entry, encoding, pass) {
             var item = getEntry(entry);
             if (item) {
-                var data = item.getData();
+                var data = item.getData(pass);
                 if (data && data.length) {
                     return data.toString(encoding || "utf8");
                 }
@@ -1951,10 +2000,11 @@ module.exports = function (/**String*/ input, /** object */ options) {
          * @param {ZipEntry|string} entry ZipEntry object or String with the full path of the entry
          * @param {callback} callback
          * @param {string} [encoding] - Optional. If no encoding is specified utf8 is used
+         * @param {Buffer|string} [pass] - password
          *
          * @return String
          */
-        readAsTextAsync: function (entry, callback, encoding) {
+        readAsTextAsync: function (entry, callback, encoding, pass) {
             var item = getEntry(entry);
             if (item) {
                 item.getDataAsync(function (data, err) {
@@ -1968,7 +2018,7 @@ module.exports = function (/**String*/ input, /** object */ options) {
                     } else {
                         callback("");
                     }
-                });
+                }, pass);
             } else {
                 callback("");
             }
@@ -1982,7 +2032,6 @@ module.exports = function (/**String*/ input, /** object */ options) {
          * @returns {void}
          */
         deleteFile: function (entry, withsubfolders = true) {
-            // @TODO: test deleteFile
             var item = getEntry(entry);
             if (item) {
                 _zip.deleteFile(item.entryName, withsubfolders);
@@ -1996,11 +2045,31 @@ module.exports = function (/**String*/ input, /** object */ options) {
          * @returns {void}
          */
         deleteEntry: function (entry) {
-            // @TODO: test deleteEntry
             var item = getEntry(entry);
             if (item) {
                 _zip.deleteEntry(item.entryName);
             }
+        },
+
+        /**
+         * Encrypts the files when the archive is saved. Files that are encrypted already keep
+         * their password. It is also used for reading when no other password is given.
+         *
+         * @param {string|Buffer|null} password null to save new files without encryption again
+         * @param {object} [options]
+         * @param {string} [options.method="aes256"] aes256, aes192, aes128 or zipcrypto. The last one is weak, but more programs can open it.
+         * @returns {void}
+         */
+        setPassword: function (password, options) {
+            if (password === null) {
+                opts.encryption = null;
+                return;
+            }
+            // a missing password must not lead to an archive without encryption
+            if (!(typeof password === "string" || Buffer.isBuffer(password)) || !password.length) throw Utils.Errors.INVALID_PASS_PARAM();
+            const { method } = Object.assign({ method: "aes256" }, options);
+            if (!encryptionMethods.has(method)) throw Utils.Errors.UNKNOWN_ENCRYPTION();
+            opts.encryption = { password: Buffer.from(password), strength: encryptionMethods.get(method) };
         },
 
         /**
@@ -2009,7 +2078,6 @@ module.exports = function (/**String*/ input, /** object */ options) {
          * @param {string} comment
          */
         addZipComment: function (comment) {
-            // @TODO: test addZipComment
             _zip.comment = comment;
         },
 
@@ -2138,8 +2206,9 @@ module.exports = function (/**String*/ input, /** object */ options) {
                         self.addFile(zipPath, data, comment, stats);
                         return setImmediate(callback, undefined, true);
                     });
-                } else if (stats.isDirectory()) {
-                    zipPath += filetools.sep;
+                } else {
+                    // named pipes and other special files are added without content
+                    if (stats.isDirectory()) zipPath += filetools.sep;
                     self.addFile(zipPath, Buffer.alloc(0), comment, stats);
                     return setImmediate(callback, undefined, true);
                 }
@@ -2199,13 +2268,18 @@ module.exports = function (/**String*/ input, /** object */ options) {
             localPath = pth.normalize(localPath);
 
             var self = this;
-            filetools.fs.open(localPath, "r", function (err) {
+            filetools.fs.stat(localPath, function (err) {
                 if (err && err.code === "ENOENT") {
                     callback(undefined, Utils.Errors.FILE_NOT_FOUND(localPath));
                 } else if (err) {
                     callback(undefined, err);
                 } else {
-                    var items = filetools.findFiles(localPath);
+                    var items;
+                    try {
+                        items = filetools.findFiles(localPath);
+                    } catch (er) {
+                        return callback(undefined, er);
+                    }
                     var i = -1;
 
                     var next = function () {
@@ -2213,13 +2287,9 @@ module.exports = function (/**String*/ input, /** object */ options) {
                         if (i < items.length) {
                             var filepath = items[i];
                             var p = relativePath(localPath, filepath).split("\\").join("/"); //windows fix
-                            p = p
-                                .normalize("NFD")
-                                .replace(/[\u0300-\u036f]/g, "")
-                                .replace(/[^\x20-\x7E]/g, ""); // accent fix
                             if (filter(p)) {
                                 filetools.fs.stat(filepath, function (er0, stats) {
-                                    if (er0) callback(undefined, er0);
+                                    if (er0) return callback(undefined, er0);
                                     if (stats.isFile()) {
                                         filetools.fs.readFile(filepath, function (er1, data) {
                                             if (er1) {
@@ -2230,7 +2300,7 @@ module.exports = function (/**String*/ input, /** object */ options) {
                                             }
                                         });
                                     } else {
-                                        self.addFile(zipPath + p + "/", Buffer.alloc(0), "", stats);
+                                        self.addFile(zipPath + p + (stats.isDirectory() ? "/" : ""), Buffer.alloc(0), "", stats);
                                         next();
                                     }
                                 });
@@ -2270,17 +2340,7 @@ module.exports = function (/**String*/ input, /** object */ options) {
             const localPath = pth.resolve(options.localPath);
             let { zipPath, filter, namefix } = options;
 
-            if (filter instanceof RegExp) {
-                filter = (function (rx) {
-                    return function (filename) {
-                        return rx.test(filename);
-                    };
-                })(filter);
-            } else if ("function" !== typeof filter) {
-                filter = function () {
-                    return true;
-                };
-            }
+            filter = filenameFilter(filter);
 
             // fix ZipPath
             zipPath = zipPath ? fixPath(zipPath) : "";
@@ -2300,7 +2360,7 @@ module.exports = function (/**String*/ input, /** object */ options) {
             const relPathFix = (entry) => pth.join(zipPath, namefix(relativePath(localPath, entry)));
             const fileNameFix = (entry) => pth.win32.basename(pth.win32.normalize(namefix(entry)));
 
-            filetools.fs.open(localPath, "r", function (err) {
+            filetools.fs.stat(localPath, function (err) {
                 if (err && err.code === "ENOENT") {
                     // callback is (err, done); errors belong in the first argument,
                     // otherwise addLocalFolderPromise treats the error as "done" and
@@ -2369,7 +2429,7 @@ module.exports = function (/**String*/ input, /** object */ options) {
          */
         addFile: function (entryName, content, comment, attr) {
             entryName = zipnamefix(entryName);
-            let entry = getEntry(entryName);
+            let entry = _zip.getEntry(entryName, false);
             const update = entry != null;
 
             // prepare new entry
@@ -2467,15 +2527,15 @@ module.exports = function (/**String*/ input, /** object */ options) {
                 throw Utils.Errors.NO_ENTRY();
             }
 
-            var entryName = canonical(item.entryName);
+            var entryName = extractedName(item.entryName);
 
             var target = sanitize(targetPath, outFileName && !item.isDirectory ? canonical(outFileName) : maintainEntryPath ? entryName : pth.basename(entryName));
 
             if (item.isDirectory) {
-                var children = _zip.getEntryChildren(item);
+                var children = _zip.getEntryChildren(item).filter((child) => !child.isDirectory);
+                if (Utils.isWin) rejectSameNames(children.map((child) => child.entryName));
                 children.forEach(function (child) {
-                    if (child.isDirectory) return;
-                    var content = child.getData();
+                    var content = child.getData(_zip.password);
                     if (!content) {
                         throw Utils.Errors.CANT_EXTRACT_FILE();
                     }
@@ -2483,13 +2543,13 @@ module.exports = function (/**String*/ input, /** object */ options) {
                     // relative to the extracted directory (drop the directory's own
                     // prefix) instead of flattening every file to its basename, which
                     // collapsed subdirectories together (issue #306).
-                    var name = canonical(maintainEntryPath ? child.entryName : child.entryName.substring(item.entryName.length));
+                    var name = extractedName(maintainEntryPath ? child.entryName : child.entryName.substring(item.entryName.length));
                     var childName = sanitize(targetPath, name);
                     // reject writing through a pre-existing symlink inside the target
                     filetools.assertPathSafe(targetPath, childName);
                     // The reverse operation for attr depend on method addFile()
                     const fileAttr = keepOriginalPermission ? child.header.fileAttr : undefined;
-                    filetools.writeFileTo(childName, content, overwrite, fileAttr);
+                    extractor.writeFile(targetPath, childName, content, overwrite, fileAttr);
                 });
                 return true;
             }
@@ -2504,8 +2564,8 @@ module.exports = function (/**String*/ input, /** object */ options) {
                 throw Utils.Errors.CANT_OVERRIDE();
             }
             // The reverse operation for attr depend on method addFile()
-            const fileAttr = keepOriginalPermission ? entry.header.fileAttr : undefined;
-            filetools.writeFileTo(target, content, overwrite, fileAttr);
+            const fileAttr = keepOriginalPermission ? item.header.fileAttr : undefined;
+            extractor.writeFile(targetPath, target, content, overwrite, fileAttr);
 
             return true;
         },
@@ -2549,17 +2609,19 @@ module.exports = function (/**String*/ input, /** object */ options) {
          */
         extractAllTo: function (targetPath, overwrite, keepOriginalPermission, pass) {
             keepOriginalPermission = get_Bool(false, keepOriginalPermission);
-            pass = get_Str(keepOriginalPermission, pass);
+            pass = get_Pass(keepOriginalPermission, pass);
             overwrite = get_Bool(false, overwrite);
             if (!_zip) throw Utils.Errors.NO_ZIP();
 
             const dirEntries = [];
-            _zip.entries.forEach(function (entry) {
-                var entryName = sanitize(targetPath, canonical(entry.entryName));
+            const entries = _zip.entries;
+            if (Utils.isWin) rejectSameNames(entries.filter((entry) => !entry.isDirectory).map((entry) => entry.entryName));
+            entries.forEach(function (entry) {
+                var entryName = sanitize(targetPath, extractedName(entry.entryName));
                 // reject writing through a pre-existing symlink inside the target
                 filetools.assertPathSafe(targetPath, entryName);
                 if (entry.isDirectory) {
-                    filetools.makeDir(entryName);
+                    extractor.makeFolder(targetPath, entryName);
                     // defer restoring the directory permission until its files are written
                     if (keepOriginalPermission) dirEntries.push({ path: entryName, attr: entry.header.fileAttr });
                     return;
@@ -2570,17 +2632,10 @@ module.exports = function (/**String*/ input, /** object */ options) {
                 }
                 // The reverse operation for attr depend on method addFile()
                 const fileAttr = keepOriginalPermission ? entry.header.fileAttr : undefined;
-                filetools.writeFileTo(entryName, content, overwrite, fileAttr);
-                try {
-                    // best-effort: an invalid date in the archive or a filesystem that
-                    // rejects utimes must not fail extraction of already-written content (issue #379)
-                    filetools.fs.utimesSync(entryName, entry.header.time, entry.header.time);
-                } catch (err) {
-                    /* ignore timestamp failures */
-                }
+                extractor.writeFile(targetPath, entryName, content, overwrite, fileAttr, entry.header.time);
             });
 
-            applyDirAttributes(dirEntries);
+            applyDirAttributes(dirEntries, targetPath);
         },
 
         /**
@@ -2591,15 +2646,17 @@ module.exports = function (/**String*/ input, /** object */ options) {
          *                  Default is FALSE
          * @param {boolean} [keepOriginalPermission=false] The file will be set as the permission from the entry if this is true.
          *                  Default is FALSE
-         * @param {function} callback The callback will be executed when all entries are extracted successfully or any error is thrown.
+         * @param {string|Buffer} [pass] password. The callback can also be passed in its place
+         * @param {function} [callback] The callback will be executed when all entries are extracted successfully or any error is thrown.
          */
-        extractAllToAsync: function (targetPath, overwrite, keepOriginalPermission, callback) {
-            callback = get_Fun(overwrite, keepOriginalPermission, callback);
+        extractAllToAsync: function (targetPath, overwrite, keepOriginalPermission, pass, callback) {
+            callback = get_Fun(overwrite, keepOriginalPermission, pass, callback);
+            pass = get_Pass(keepOriginalPermission, pass);
             keepOriginalPermission = get_Bool(false, keepOriginalPermission);
             overwrite = get_Bool(false, overwrite);
             if (!callback) {
                 return new Promise((resolve, reject) => {
-                    this.extractAllToAsync(targetPath, overwrite, keepOriginalPermission, function (err) {
+                    this.extractAllToAsync(targetPath, overwrite, keepOriginalPermission, pass, function (err) {
                         if (err) {
                             reject(err);
                         } else {
@@ -2615,7 +2672,7 @@ module.exports = function (/**String*/ input, /** object */ options) {
 
             targetPath = pth.resolve(targetPath);
             // convert entryName to
-            const getPath = (entry) => sanitize(targetPath, pth.normalize(canonical(entry.entryName)));
+            const getPath = (entry) => sanitize(targetPath, pth.normalize(extractedName(entry.entryName)));
             const getError = (msg, file) => new Error(msg + ': "' + file + '"');
 
             // separate directories from files
@@ -2629,6 +2686,14 @@ module.exports = function (/**String*/ input, /** object */ options) {
                 }
             });
 
+            if (Utils.isWin) {
+                try {
+                    rejectSameNames(fileEntries.map((entry) => entry.entryName));
+                } catch (err) {
+                    return callback(err);
+                }
+            }
+
             // Create directory entries first synchronously
             // this prevents race condition and assures folders are there before writing files
             const deferredDirAttr = [];
@@ -2639,28 +2704,20 @@ module.exports = function (/**String*/ input, /** object */ options) {
                 try {
                     // reject writing through a pre-existing symlink inside the target
                     filetools.assertPathSafe(targetPath, dirPath);
-                    filetools.makeDir(dirPath);
+                    extractor.makeFolder(targetPath, dirPath, entry.header.time);
                 } catch (er) {
-                    callback(getError("Unable to create folder", dirPath));
-                    continue;
+                    return callback(getError("Unable to create folder", dirPath));
                 }
                 // defer restoring the directory permission until its files are written:
                 // a restrictive mode applied now would block writing them
                 if (dirAttr) deferredDirAttr.push({ path: dirPath, attr: dirAttr });
-                try {
-                    // in unix timestamp will change if files are later added to folder, but still.
-                    // best-effort: a utimes failure must not abort extraction (issue #379)
-                    filetools.fs.utimesSync(dirPath, entry.header.time, entry.header.time);
-                } catch (er) {
-                    /* ignore timestamp failures */
-                }
             }
 
             // restore directory permissions once every file has been extracted
             const done = (err) => {
                 if (!err) {
                     try {
-                        applyDirAttributes(deferredDirAttr);
+                        applyDirAttributes(deferredDirAttr, targetPath);
                     } catch (er) {
                         return callback(getError("Unable to set folder permissions", er.path || ""));
                     }
@@ -2673,7 +2730,7 @@ module.exports = function (/**String*/ input, /** object */ options) {
                     if (err) {
                         next(err);
                     } else {
-                        const entryName = pth.normalize(canonical(entry.entryName));
+                        const entryName = pth.normalize(extractedName(entry.entryName));
                         const filePath = sanitize(targetPath, entryName);
                         try {
                             // reject writing through a pre-existing symlink inside the target
@@ -2689,18 +2746,11 @@ module.exports = function (/**String*/ input, /** object */ options) {
                             } else {
                                 // The reverse operation for attr depend on method addFile()
                                 const fileAttr = keepOriginalPermission ? entry.header.fileAttr : undefined;
-                                filetools.writeFileToAsync(filePath, content, overwrite, fileAttr, function (succ) {
-                                    if (!succ) {
-                                        return next(getError("Unable to write file", filePath));
-                                    }
-                                    filetools.fs.utimes(filePath, entry.header.time, entry.header.time, function () {
-                                        // best-effort: a utimes failure must not abort extraction
-                                        // of already-written content (issue #379)
-                                        next();
-                                    });
+                                extractor.writeFileAsync(targetPath, filePath, content, overwrite, fileAttr, entry.header.time, function (succ) {
+                                    next(succ ? undefined : getError("Unable to write file", filePath));
                                 });
                             }
-                        });
+                        }, pass);
                     }
                 };
             }, done)();
@@ -2823,10 +2873,30 @@ module.exports = function () {
 
     // casting
     const uint32 = (val) => Math.max(0, val) >>> 0;
+    // zip64 sizes and offsets
+    const uint53 = (val) => Math.min(Math.max(0, Math.trunc(val) || 0), Number.MAX_SAFE_INTEGER);
     const uint16 = (val) => Math.max(0, val) & 0xffff;
     const uint8 = (val) => Math.max(0, val) & 0xff;
 
     _time = Utils.fromDate2DOS(new Date());
+
+    // The password of an encrypted entry is verified against its time when bit 3 (data
+    // descriptor) is set and against its crc otherwise, so the bit has to stay as it was
+    // when the entry was encrypted.
+    const needsDescriptor = () => (_flags & Constants.FLG_ENC) !== 0 && (_flags & Constants.FLG_DESC) !== 0;
+
+    // For all other entries clear bit 3: the real crc-32 and sizes are written into the
+    // headers and no descriptor follows the data. Leaving the flag set would make the
+    // output unreadable (see issue #555).
+    const flagsToWrite = () => (needsDescriptor() ? _flags : _flags & ~Constants.FLG_DESC);
+
+    // Values that don't fit in 32 bits are written as 0xFFFFFFFF, the real value follows in
+    // the zip64 extra field. A local header has to have both sizes there or none.
+    const isLarge = (val) => val >= Constants.EF_ZIP64_OR_32;
+    const hasLargeSize = () => isLarge(_size) || isLarge(_compressedSize);
+    const to32Bits = (val) => (isLarge(val) ? Constants.EF_ZIP64_OR_32 : val);
+    // zip64 needs version 4.5
+    const versionToWrite = () => (hasLargeSize() || isLarge(_offset) ? Math.max(_version, 45) : _version);
 
     return {
         get made() {
@@ -2916,14 +2986,14 @@ module.exports = function () {
             return _compressedSize;
         },
         set compressedSize(val) {
-            _compressedSize = uint32(val);
+            _compressedSize = uint53(val);
         },
 
         get size() {
             return _size;
         },
         set size(val) {
-            _size = uint32(val);
+            _size = uint53(val);
         },
 
         get fileNameLength() {
@@ -2989,7 +3059,16 @@ module.exports = function () {
             return _offset;
         },
         set offset(val) {
-            _offset = uint32(val);
+            _offset = uint53(val);
+        },
+
+        // values for the zip64 extra field, in the order the format requires
+        get zip64Values() {
+            return [_size, _compressedSize, _offset].filter(isLarge);
+        },
+
+        get zip64LocalValues() {
+            return hasLargeSize() ? [_size, _compressedSize] : [];
         },
 
         get encrypted() {
@@ -3092,13 +3171,9 @@ module.exports = function () {
             // "PK\003\004"
             data.writeUInt32LE(Constants.LOCSIG, 0);
             // version needed to extract
-            data.writeUInt16LE(_version, Constants.LOCVER);
+            data.writeUInt16LE(versionToWrite(), Constants.LOCVER);
             // general purpose bit flag
-            // clear bit 3 (data descriptor): we always write the real crc-32
-            // and sizes into this local header, so no trailing descriptor is
-            // emitted. Leaving the flag set would make the output unreadable
-            // (see issue #555).
-            data.writeUInt16LE(_flags & ~Constants.FLG_DESC, Constants.LOCFLG);
+            data.writeUInt16LE(flagsToWrite(), Constants.LOCFLG);
             // compression method
             data.writeUInt16LE(_method, Constants.LOCHOW);
             // modification time (2 bytes time, 2 bytes date)
@@ -3106,13 +3181,35 @@ module.exports = function () {
             // uncompressed file crc-32 value
             data.writeUInt32LE(_crc, Constants.LOCCRC);
             // compressed size
-            data.writeUInt32LE(_compressedSize, Constants.LOCSIZ);
+            data.writeUInt32LE(hasLargeSize() ? Constants.EF_ZIP64_OR_32 : _compressedSize, Constants.LOCSIZ);
             // uncompressed size
-            data.writeUInt32LE(_size, Constants.LOCLEN);
+            data.writeUInt32LE(hasLargeSize() ? Constants.EF_ZIP64_OR_32 : _size, Constants.LOCLEN);
             // filename length
             data.writeUInt16LE(_fnameLen, Constants.LOCNAM);
             // extra field length
             data.writeUInt16LE(_localHeader.extraLen, Constants.LOCEXT);
+            return data;
+        },
+
+        // follows the compressed data, empty for entries that don't need it
+        dataDescriptorToBinary: function () {
+            if (!needsDescriptor()) return Buffer.alloc(0);
+            // EXT header size (16 bytes), with zip64 both sizes have 8 bytes instead of 4
+            const isZip64 = hasLargeSize();
+            const data = Buffer.alloc(Constants.EXTHDR + (isZip64 ? 8 : 0));
+            // "PK\007\008"
+            data.writeUInt32LE(Constants.EXTSIG, 0);
+            // uncompressed file crc-32 value
+            data.writeUInt32LE(_crc, Constants.EXTCRC);
+            if (isZip64) {
+                Utils.writeBigUInt64LE(data, _compressedSize, Constants.EXTSIZ);
+                Utils.writeBigUInt64LE(data, _size, Constants.EXTSIZ + 8);
+                return data;
+            }
+            // compressed size
+            data.writeUInt32LE(_compressedSize, Constants.EXTSIZ);
+            // uncompressed size
+            data.writeUInt32LE(_size, Constants.EXTLEN);
             return data;
         },
 
@@ -3124,11 +3221,9 @@ module.exports = function () {
             // version made by
             data.writeUInt16LE(_verMade, Constants.CENVEM);
             // version needed to extract
-            data.writeUInt16LE(_version, Constants.CENVER);
+            data.writeUInt16LE(versionToWrite(), Constants.CENVER);
             // encrypt, decrypt flags
-            // clear bit 3 (data descriptor) to match the local header we emit
-            // (real crc/sizes are written, no descriptor follows the data) — issue #555
-            data.writeUInt16LE(_flags & ~Constants.FLG_DESC, Constants.CENFLG);
+            data.writeUInt16LE(flagsToWrite(), Constants.CENFLG);
             // compression method
             data.writeUInt16LE(_method, Constants.CENHOW);
             // modification time (2 bytes time, 2 bytes date)
@@ -3136,9 +3231,9 @@ module.exports = function () {
             // uncompressed file crc-32 value
             data.writeUInt32LE(_crc, Constants.CENCRC);
             // compressed size
-            data.writeUInt32LE(_compressedSize, Constants.CENSIZ);
+            data.writeUInt32LE(to32Bits(_compressedSize), Constants.CENSIZ);
             // uncompressed size
-            data.writeUInt32LE(_size, Constants.CENLEN);
+            data.writeUInt32LE(to32Bits(_size), Constants.CENLEN);
             // filename length
             data.writeUInt16LE(_fnameLen, Constants.CENNAM);
             // extra field length
@@ -3152,7 +3247,7 @@ module.exports = function () {
             // external file attributes
             data.writeUInt32LE(_attr, Constants.CENATX);
             // LOC header offset
-            data.writeUInt32LE(_offset, Constants.CENOFF);
+            data.writeUInt32LE(to32Bits(_offset), Constants.CENOFF);
             return data;
         },
 
@@ -3383,6 +3478,112 @@ module.exports = function () {
 
 /***/ },
 
+/***/ 8856
+(module, __unused_webpack_exports, __nccwpck_require__) {
+
+
+
+// WinZip AES encryption, https://www.winzip.com/en/support/aes-encryption/
+// An encrypted file consists of the salt, two bytes to check the password, the encrypted
+// data and an authentication code.
+
+// eslint-disable-next-line node/no-unsupported-features/node-builtins
+const { createCipheriv, createHmac, pbkdf2Sync, randomBytes, timingSafeEqual } = __nccwpck_require__(6982);
+const Errors = __nccwpck_require__(6232);
+
+const ITERATIONS = 1000;
+const CHECK_LENGTH = 2;
+const CODE_LENGTH = 10;
+const BLOCK = 16;
+const CHUNK = 0x10000;
+const MAX_UPDATE = 0x40000000;
+
+function deriveKeys(/*String, Buffer*/ pwd, /*Buffer*/ salt, /*Number*/ keyLength) {
+    const keys = pbkdf2Sync(pwd, salt, ITERATIONS, 2 * keyLength + CHECK_LENGTH, "sha1");
+    return {
+        encryption: keys.slice(0, keyLength),
+        authentication: keys.slice(keyLength, 2 * keyLength),
+        check: keys.slice(2 * keyLength)
+    };
+}
+
+// AES in counter mode. The counter is little-endian and starts at 1, the CTR mode of Node
+// is big-endian. So encrypt the counters, and combine the result with the data. Encrypting
+// and decrypting are the same.
+function applyKeyStream(/*Buffer*/ data, /*Buffer*/ key) {
+    const cipher = createCipheriv(`aes-${key.length * 8}-ecb`, key, null).setAutoPadding(false);
+    const counters = Buffer.alloc(CHUNK);
+    // whole words are a lot faster than single bytes, but have to be aligned
+    const words = new Uint32Array(Math.ceil(data.length / 4));
+    const result = Buffer.from(words.buffer, 0, data.length);
+    data.copy(result);
+
+    const stream = new Uint32Array(CHUNK / 4);
+    const streamBytes = Buffer.from(stream.buffer);
+    let counter = 1;
+    for (let start = 0; start < words.length; start += stream.length) {
+        const count = Math.min(stream.length, words.length - start);
+        const used = Math.ceil((count * 4) / BLOCK) * BLOCK;
+        for (let i = 0; i < used; i += BLOCK) counters.writeUInt32LE(counter++, i);
+        cipher.update(counters.slice(0, used)).copy(streamBytes);
+        for (let i = 0; i < count; i++) words[start + i] ^= stream[i];
+    }
+    return result;
+}
+
+function authenticate(/*Buffer*/ encrypted, /*Buffer*/ key) {
+    const hmac = createHmac("sha1", key);
+    // Node does not accept 2 GB or more at once. In Node 25.2 slice() sometimes returns an
+    // empty part of such a large buffer.
+    for (let i = 0; i < encrypted.length; i += MAX_UPDATE) {
+        hmac.update(new Uint8Array(encrypted.buffer, encrypted.byteOffset + i, Math.min(MAX_UPDATE, encrypted.length - i)));
+    }
+    return hmac.digest().slice(0, CODE_LENGTH);
+}
+
+/**
+ * @param {Buffer} data
+ * @param {number} strength 1, 2 or 3 for keys with 128, 192 or 256 bits
+ * @param {string|Buffer} pwd
+ * @returns {Buffer}
+ */
+function decrypt(data, strength, pwd) {
+    const keyLength = 8 + strength * 8;
+    const saltLength = keyLength / 2;
+    const start = saltLength + CHECK_LENGTH;
+    const end = data.length - CODE_LENGTH;
+    if (end < start) throw Errors.DAMAGED_ENCRYPTION();
+
+    const keys = deriveKeys(pwd, data.slice(0, saltLength), keyLength);
+    if (!timingSafeEqual(keys.check, data.slice(saltLength, start))) throw Errors.WRONG_PASSWORD();
+
+    // one of 65536 wrong passwords gets here
+    const encrypted = data.slice(start, end);
+    if (!timingSafeEqual(authenticate(encrypted, keys.authentication), data.slice(end))) throw Errors.DAMAGED_ENCRYPTION();
+
+    return applyKeyStream(encrypted, keys.encryption);
+}
+
+/**
+ * @param {Buffer} data
+ * @param {number} strength 1, 2 or 3 for keys with 128, 192 or 256 bits
+ * @param {string|Buffer} pwd
+ * @returns {Buffer}
+ */
+function encrypt(data, strength, pwd) {
+    const keyLength = 8 + strength * 8;
+    // files with the same salt would have the same key stream, which reveals their content
+    const salt = randomBytes(keyLength / 2);
+    const keys = deriveKeys(pwd, salt, keyLength);
+    const encrypted = applyKeyStream(data, keys.encryption);
+    return Buffer.concat([salt, keys.check, encrypted, authenticate(encrypted, keys.authentication)]);
+}
+
+module.exports = { decrypt, encrypt };
+
+
+/***/ },
+
 /***/ 5120
 (module, __unused_webpack_exports, __nccwpck_require__) {
 
@@ -3429,6 +3630,7 @@ module.exports = function (/*Buffer*/ inbuf) {
 exports.Deflater = __nccwpck_require__(5120);
 exports.Inflater = __nccwpck_require__(9540);
 exports.ZipCrypto = __nccwpck_require__(2689);
+exports.Aes = __nccwpck_require__(8856);
 
 
 /***/ },
@@ -3436,7 +3638,7 @@ exports.ZipCrypto = __nccwpck_require__(2689);
 /***/ 9540
 (module, __unused_webpack_exports, __nccwpck_require__) {
 
-const version = +(process?.versions?.node ?? "").split(".")[0] || 0;
+const { kMaxLength } = __nccwpck_require__(181);
 const Errors = __nccwpck_require__(6232);
 
 module.exports = function (/*Buffer*/ inbuf, /*number*/ expectedLength) {
@@ -3446,16 +3648,19 @@ module.exports = function (/*Buffer*/ inbuf, /*number*/ expectedLength) {
     // the cap: a genuinely empty entry inflates to 0 bytes, so a 1-byte floor
     // still lets it through while stopping a bomb that lies about its size
     // (GHSA-rcw4-f5rp-g42v). zlib requires maxOutputLength >= 1.
-    const maxOutputLength = expectedLength > 0 ? expectedLength : 1;
-    const option = version >= 15 ? { maxOutputLength } : {};
+    // Neither zlib nor Buffer accept more than the largest possible buffer.
+    const maxOutputLength = Math.min(expectedLength > 0 ? expectedLength : 1, kMaxLength);
 
     return {
         inflate: function () {
-            return zlib.inflateRawSync(inbuf, option);
+            const data = zlib.inflateRawSync(inbuf, { maxOutputLength });
+            // Node before 14.5 ignores maxOutputLength
+            if (data.length > maxOutputLength) throw Errors.MAX_OUTPUT_EXCEEDED();
+            return data;
         },
 
         inflateAsync: function (/*Function*/ callback) {
-            var tmp = zlib.createInflateRaw(option),
+            var tmp = zlib.createInflateRaw(),
                 parts = [],
                 total = 0,
                 done = false;
@@ -3823,6 +4028,7 @@ module.exports = {
     ID_IBM1          : 0x0065,
     ID_IBM2          : 0x0066,
     ID_POSZIP        : 0x4690,
+    ID_AES           : 0x9901,
 
     EF_ZIP64_OR_32   : 0xffffffff,
     EF_ZIP64_OR_16   : 0xffff,
@@ -3838,10 +4044,23 @@ module.exports = {
 /***/ 1579
 (module) {
 
+// Upper half of the DOS code page 437, the encoding of names that are not marked as UTF-8
+const CP437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐" + "└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0";
+
 module.exports = {
     efs: true,
     encode: (data) => Buffer.from(data, "utf8"),
-    decode: (data) => data.toString("utf8")
+    decode: (data) => data.toString("utf8"),
+    isUTF8: (data) => {
+        const text = data.toString("utf8");
+        // invalid bytes are replaced by U+FFFD, which can also be in a valid text
+        return !text.includes("\ufffd") || Buffer.from(text, "utf8").equals(data);
+    },
+    decodeCP437: (data) => {
+        let text = "";
+        for (const byte of data) text += byte < 0x80 ? String.fromCharCode(byte) : CP437[byte - 0x80];
+        return text;
+    }
 };
 
 
@@ -3887,6 +4106,10 @@ const errors = {
     NO_ZIP: "No zip file was loaded",
     NO_ENTRY: "Entry doesn't exist",
     DUPLICATE_ENTRY: "Duplicate entry name {0}",
+    AMBIGUOUS_DIRECTORY: "Ambiguous archive, its central directory can be read in different ways",
+    OVERLAPPING_ENTRIES: "Entry {0} overlaps other data in the archive, possible zip bomb",
+    MAX_SIZE_EXCEEDED: "Unpacked files are larger than the allowed {0} bytes",
+    INVALID_MAX_SIZE: "Option maxSize has to be a number of bytes",
     DIRECTORY_CONTENT_ERROR: "A directory cannot have content",
     FILE_NOT_FOUND: 'File not found: "{0}"',
     NOT_IMPLEMENTED: "Not implemented",
@@ -3895,6 +4118,8 @@ const errors = {
     ZIP64_VALUE_TOO_LARGE: "Zip64 value exceeds the maximum safe integer",
     INVALID_PASS_PARAM: "Incompatible password parameter",
     WRONG_PASSWORD: "Wrong Password",
+    DAMAGED_ENCRYPTION: "Encrypted data is damaged or the password is wrong",
+    UNKNOWN_ENCRYPTION: "Invalid/unsupported encryption",
 
     /* ADM-ZIP */
     COMMENT_TOO_LONG: "Comment is too long", // Comment can be max 65535 bytes long (NOTE: some non-US characters may take more space)
@@ -3904,11 +4129,12 @@ const errors = {
 // template
 function E(message) {
     return function (...args) {
+        let text = message;
         if (args.length) { // Allow {0} .. {9} arguments in error message, based on argument number
-            message = message.replace(/\{(\d)\}/g, (_, n) => args[n] || '');
+            text = text.replace(/\{(\d)\}/g, (_, n) => args[n] || '');
         }
 
-        return new Error('ADM-ZIP: ' + message);
+        return new Error('ADM-ZIP: ' + text);
     };
 }
 
@@ -3916,6 +4142,320 @@ function E(message) {
 for (const msg of Object.keys(errors)) {
     exports[msg] = E(errors[msg]);
 }
+
+
+/***/ },
+
+/***/ 9507
+(module, __unused_webpack_exports, __nccwpck_require__) {
+
+const nodeFs = __nccwpck_require__(9896);
+const pth = __nccwpck_require__(6928);
+const Errors = __nccwpck_require__(6232);
+
+const isWin = process.platform === "win32";
+const isLinux = process.platform === "linux" || process.platform === "android";
+
+const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL } = nodeFs.constants;
+// not available on Windows
+const O_DIRECTORY = nodeFs.constants.O_DIRECTORY || 0;
+const O_NOFOLLOW = nodeFs.constants.O_NOFOLLOW || 0;
+const O_NONBLOCK = nodeFs.constants.O_NONBLOCK || 0;
+// Linux only and not exposed by Node: refer to a file without needing read permission
+const O_PATH = 0o10000000;
+
+/**
+ * Writes extracted files and folders without leaving the target folder, also when another
+ * user of the machine can change its content at the same time.
+ *
+ * Checking a path and using it afterwards is not enough: a folder can be replaced by a
+ * symlink in between. On Linux every folder below the target is therefore opened, starting
+ * at the target and never following a symlink, and used through /proc/self/fd, which keeps
+ * referring to the opened folder whatever happens to its name.
+ *
+ * Node has no equivalent for other systems, and custom fs modules may not have one either.
+ * There the path is checked again directly before and after opening a file. That leaves a
+ * very short gap, so the target should not be writable by untrusted users.
+ */
+module.exports = function (/*Utils*/ filetools) {
+    const fs = filetools.fs;
+    let canPin; // are folders usable through /proc/self/fd, unknown until the first use
+
+    const inTheWay = (path) => Errors.FILE_IN_THE_WAY(`"${path}"`);
+    const fdPath = (fd) => "/proc/self/fd/" + fd;
+
+    // errors should show the real path and not the one in /proc
+    function withRealPath(err, used, real) {
+        if (used !== real && typeof err.path === "string" && err.path.startsWith(used)) {
+            err.message = err.message.replace(err.path, () => real + err.path.slice(used.length));
+            err.path = real + err.path.slice(used.length);
+        }
+        return err;
+    }
+
+    function checkPinning(folder) {
+        if (!isLinux) return false;
+        let fd;
+        try {
+            fd = fs.openSync(folder, O_PATH | O_DIRECTORY);
+            const opened = fs.fstatSync(fd);
+            const pinned = fs.statSync(fdPath(fd) + "/.");
+            return opened.ino === pinned.ino && opened.dev === pinned.dev;
+        } catch (err) {
+            // running out of descriptors says nothing about the support
+            if (err.code === "EMFILE" || err.code === "ENFILE") throw err;
+            return false;
+        } finally {
+            if (fd !== undefined) fs.closeSync(fd);
+        }
+    }
+
+    // Opens a folder at or below root, the caller has to close it
+    function openFolder(root, folder, create) {
+        root = pth.resolve(root);
+        folder = pth.resolve(folder);
+        filetools.assertPathSafe(root, folder);
+
+        const relative = pth.relative(root, folder);
+        const parts = relative ? relative.split(pth.sep) : [];
+        if (parts[0] === ".." || pth.isAbsolute(relative)) throw Errors.INVALID_FILENAME();
+
+        // the target folder itself is chosen by the caller and may be a symlink
+        if (create && !fs.existsSync(root)) filetools.makeDir(root);
+        // A custom fs may know nothing but the target. Otherwise use a folder nobody can
+        // replace, as the result is kept.
+        if (canPin === undefined) canPin = checkPinning(fs === nodeFs ? "/" : root);
+
+        if (!canPin) {
+            if (create) {
+                filetools.makeDir(folder);
+                filetools.assertPathSafe(root, folder);
+            }
+            return { path: folder, real: folder, close: () => {} };
+        }
+
+        let fd = fs.openSync(root, O_PATH | O_DIRECTORY);
+        let real = root;
+        for (const part of parts) {
+            const parent = fd;
+            const child = fdPath(parent) + "/" + part;
+            const openChild = () => fs.openSync(child, O_PATH | O_DIRECTORY | O_NOFOLLOW);
+            real = pth.join(real, part);
+            try {
+                try {
+                    fd = openChild();
+                } catch (err) {
+                    if (err.code !== "ENOENT" || !create) throw err;
+                    try {
+                        fs.mkdirSync(child);
+                    } catch (e) {
+                        if (e.code !== "EEXIST") throw e;
+                    }
+                    fd = openChild();
+                }
+            } catch (err) {
+                // not a folder: a file or a symlink
+                if (err.code === "ENOTDIR" || err.code === "ELOOP") throw inTheWay(real);
+                throw withRealPath(err, child, real);
+            } finally {
+                fs.closeSync(parent);
+            }
+        }
+        return { path: fdPath(fd), real: folder, close: () => fs.closeSync(fd) };
+    }
+
+    function lstat(path) {
+        try {
+            return fs.lstatSync ? fs.lstatSync(path) : fs.statSync(path);
+        } catch (err) {
+            if (err.code === "ENOENT") return null;
+            throw err;
+        }
+    }
+
+    // Allow the owner to write to a read-only file
+    function makeWritable(path, stat, real) {
+        const mode = (stat.mode & 0o777) | 0o200;
+        if (isWin) return fs.chmodSync(path, mode);
+
+        let fd;
+        try {
+            fd = fs.openSync(path, (canPin ? O_PATH : O_RDONLY) | O_NOFOLLOW | O_NONBLOCK);
+        } catch (err) {
+            // without O_PATH a file that is not readable either can only be changed by its name
+            if (canPin || err.code !== "EACCES") throw err;
+            return fs.chmodSync(path, mode);
+        }
+        try {
+            const opened = fs.fstatSync(fd);
+            if (!opened.isFile() || opened.nlink > 1) throw inTheWay(real);
+            if (canPin) fs.chmodSync(fdPath(fd), mode);
+            else fs.fchmodSync(fd, mode);
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    // Returns the descriptor of an empty file, or null if an existing file or folder is kept
+    function openFile(root, file, overwrite) {
+        root = pth.resolve(root);
+        file = pth.resolve(file);
+        if (file === root) return null;
+
+        const folder = openFolder(root, pth.dirname(file), true);
+        let fd;
+        try {
+            const path = pth.join(folder.path, pth.basename(file));
+            let stat = lstat(path);
+            let mode;
+
+            if (stat) {
+                if (stat.isSymbolicLink()) throw inTheWay(file);
+                if (stat.isDirectory() || !overwrite) return null;
+                if (!stat.isFile()) throw inTheWay(file);
+                if (stat.nlink > 1) {
+                    // Writing to a hard link changes the file it shares its content with,
+                    // which may be outside of the target. Replace it by a file of its own.
+                    fs.unlinkSync(path);
+                    mode = stat.mode & 0o777;
+                    stat = null;
+                }
+            }
+
+            // An existing file is not truncated yet, it could have been replaced just now
+            const flags = O_WRONLY | O_NOFOLLOW | O_NONBLOCK | (stat ? 0 : O_CREAT | O_EXCL);
+            try {
+                fd = fs.openSync(path, flags, 0o666); // new files get what the umask allows
+            } catch (err) {
+                if (!stat || (err.code !== "EACCES" && err.code !== "EPERM")) throw err;
+                makeWritable(path, stat, file);
+                fd = fs.openSync(path, flags, 0o666);
+            }
+
+            if (stat) {
+                const opened = fs.fstatSync(fd);
+                if (!opened.isFile() || opened.nlink > 1) throw inTheWay(file);
+            }
+            if (!canPin) {
+                filetools.assertPathSafe(root, file);
+                // inode numbers are not reliable on Windows and with custom fs modules
+                if (!isWin && fs === nodeFs && fs.lstatSync(file).ino !== fs.fstatSync(fd).ino) throw inTheWay(file);
+            }
+
+            if (stat) fs.ftruncateSync(fd, 0);
+            if (mode !== undefined) fs.fchmodSync(fd, mode);
+            return fd;
+        } catch (err) {
+            if (fd !== undefined) fs.closeSync(fd);
+            throw withRealPath(err, folder.path, folder.real);
+        } finally {
+            folder.close();
+        }
+    }
+
+    function setTime(fd, time) {
+        if (!time) return;
+        try {
+            // best-effort: an invalid date in the archive or a filesystem that rejects
+            // it must not fail extraction of already-written content (issue #379)
+            fs.futimesSync(fd, time, time);
+        } catch (err) {
+            /* ignore timestamp failures */
+        }
+    }
+
+    return {
+        /**
+         * Creates a folder at or below root
+         * @param {string} root
+         * @param {string} path
+         * @param {Date} [time]
+         */
+        makeFolder: function (root, path, time) {
+            const folder = openFolder(root, path, true);
+            try {
+                // in unix timestamp will change if files are later added to folder, but still.
+                if (time) fs.utimesSync(folder.path, time, time);
+            } catch (err) {
+                /* ignore timestamp failures (issue #379) */
+            } finally {
+                folder.close();
+            }
+        },
+
+        /**
+         * Changes the permissions of a folder below root
+         * @param {string} root
+         * @param {string} path
+         * @param {number} mode
+         */
+        setFolderMode: function (root, path, mode) {
+            const folder = openFolder(root, path, false);
+            try {
+                fs.chmodSync(folder.path, mode);
+            } catch (err) {
+                throw withRealPath(err, folder.path, folder.real);
+            } finally {
+                folder.close();
+            }
+        },
+
+        /**
+         * Writes a file below root, creating missing folders
+         * @param {string} root
+         * @param {string} path
+         * @param {Buffer} content
+         * @param {boolean} overwrite
+         * @param {number} [mode] - permissions, the default is what the umask allows
+         * @param {Date} [time]
+         * @returns {boolean} false if an existing file or folder was kept
+         */
+        writeFile: function (root, path, content, overwrite, mode, time) {
+            const fd = openFile(root, path, overwrite);
+            if (fd === null) return false;
+            try {
+                filetools.writeContent(fd, content);
+                if (mode) fs.fchmodSync(fd, mode);
+                setTime(fd, time);
+            } finally {
+                fs.closeSync(fd);
+            }
+            return true;
+        },
+
+        /**
+         * Same as writeFile, but the content is written asynchronously
+         * @param {string} root
+         * @param {string} path
+         * @param {Buffer} content
+         * @param {boolean} overwrite
+         * @param {number} [mode] - permissions, the default is what the umask allows
+         * @param {Date} [time]
+         * @param {function(boolean)} callback - false if the file was not written
+         */
+        writeFileAsync: function (root, path, content, overwrite, mode, time, callback) {
+            let fd;
+            try {
+                fd = openFile(root, path, overwrite);
+            } catch (err) {
+                return callback(false);
+            }
+            if (fd === null) return callback(false);
+
+            const finish = (success) => fs.close(fd, () => callback(success));
+            filetools.writeContentAsync(fd, content, (err) => {
+                if (err) return finish(false);
+                try {
+                    if (mode) fs.fchmodSync(fd, mode);
+                } catch (err) {
+                    /* the content is complete, some filesystems have no permissions */
+                }
+                setTime(fd, time);
+                finish(true);
+            });
+        }
+    };
+};
 
 
 /***/ },
@@ -4061,33 +4601,57 @@ Utils.prototype.makeDir = function (/*String*/ folder) {
 
     // Sync - make directories tree
     function mkdirSync(/*String*/ fpath) {
-        let resolvedPath = fpath.split(self.sep)[0];
-        fpath.split(self.sep).forEach(function (name) {
-            if (!name || name.substr(-1, 1) === ":") return;
-            resolvedPath += self.sep + name;
-            var stat;
+        const isWinPath = self.sep === "\\";
+        // "/", "C:\", "C:" or "\\server\share\", empty for relative paths
+        const { root } = (isWinPath ? pth.win32 : pth).parse(fpath);
+        let resolvedPath = root;
+        for (const name of fpath.slice(root.length).split(isWinPath ? /[\\/]/ : self.sep)) {
+            if (!name) continue;
+            if (resolvedPath !== root) resolvedPath += self.sep;
+            resolvedPath += name;
+            let stat;
             try {
                 stat = self.fs.statSync(resolvedPath);
             } catch (e) {
-                if (e.message && e.message.startsWith('ENOENT')) {
+                if (e.code === "ENOENT" || (e.message && e.message.startsWith("ENOENT"))) {
                     self.fs.mkdirSync(resolvedPath);
                 } else {
                     throw e;
                 }
             }
             if (stat && stat.isFile()) throw Errors.FILE_IN_THE_WAY(`"${resolvedPath}"`);
-        });
+        }
     }
 
     mkdirSync(folder);
 };
 
+// Node refuses to write 2 GB or more at once
+const MAX_WRITE = 0x40000000;
+
+// Writes all of the content, a single write may stop after a part of it
+Utils.prototype.writeContent = function (/*Number*/ fd, /*Buffer*/ content) {
+    let written = 0;
+    while (written < content.length) {
+        written += this.fs.writeSync(fd, content, written, Math.min(content.length - written, MAX_WRITE), written);
+    }
+};
+
+Utils.prototype.writeContentAsync = function (/*Number*/ fd, /*Buffer*/ content, /*Function*/ callback) {
+    const write = (written) => {
+        if (!(written < content.length)) return callback();
+        this.fs.write(fd, content, written, Math.min(content.length - written, MAX_WRITE), written, (err, count) => (err ? callback(err) : write(written + count)));
+    };
+    write(0);
+};
+
 Utils.prototype.writeFileTo = function (/*String*/ path, /*Buffer*/ content, /*Boolean*/ overwrite, /*Number*/ attr) {
     const self = this;
+    var stat;
     if (self.fs.existsSync(path)) {
         if (!overwrite) return false; // cannot overwrite
 
-        var stat = self.fs.statSync(path);
+        stat = self.fs.statSync(path);
         if (stat.isDirectory()) {
             return false;
         }
@@ -4099,19 +4663,18 @@ Utils.prototype.writeFileTo = function (/*String*/ path, /*Buffer*/ content, /*B
 
     var fd;
     try {
-        fd = self.fs.openSync(path, "w", 0o666); // 0666
+        fd = self.fs.openSync(path, "w", 0o666);
     } catch (e) {
-        self.fs.chmodSync(path, 0o666);
+        if (!stat) throw e;
+        self.fs.chmodSync(path, (stat.mode & 0o777) | 0o200);
         fd = self.fs.openSync(path, "w", 0o666);
     }
-    if (fd) {
-        try {
-            self.fs.writeSync(fd, content, 0, content.length, 0);
-        } finally {
-            self.fs.closeSync(fd);
-        }
+    try {
+        self.writeContent(fd, content);
+    } finally {
+        self.fs.closeSync(fd);
     }
-    self.fs.chmodSync(path, attr || 0o666);
+    if (attr) self.fs.chmodSync(path, attr);
     return true;
 };
 
@@ -4145,11 +4708,12 @@ Utils.prototype.writeFileToAsync = function (/*String*/ path, /*Buffer*/ content
 
                 // write the content to an open descriptor, then apply the attributes
                 const writeToFd = function (fd) {
-                    self.fs.write(fd, content, 0, content.length, 0, function (writeErr) {
+                    self.writeContentAsync(fd, content, function (writeErr) {
                         self.fs.close(fd, function () {
                             // surface write failures instead of silently reporting success (issue #402)
                             if (writeErr) return callback(false);
-                            self.fs.chmod(path, attr || 0o666, function () {
+                            if (!attr) return callback(true);
+                            self.fs.chmod(path, attr, function () {
                                 callback(true);
                             });
                         });
@@ -4158,25 +4722,62 @@ Utils.prototype.writeFileToAsync = function (/*String*/ path, /*Buffer*/ content
 
                 self.fs.open(path, "w", 0o666, function (err, fd) {
                     if (err) {
-                        // the target may exist but be read-only: make it writable and retry once
-                        self.fs.chmod(path, 0o666, function () {
+                        if (!exist || !stat) return callback(false);
+                        self.fs.chmod(path, (stat.mode & 0o777) | 0o200, function () {
                             self.fs.open(path, "w", 0o666, function (retryErr, fd) {
                                 // Previously the retry error was ignored and an undefined fd was
                                 // passed to fs.write, throwing an uncaught ERR_INVALID_ARG_TYPE that
                                 // crashed the process (issues #470, #459, #402). Report failure instead.
-                                if (retryErr || !fd) return callback(false);
+                                if (retryErr) return callback(false);
                                 writeToFd(fd);
                             });
                         });
-                    } else if (fd) {
-                        writeToFd(fd);
                     } else {
-                        callback(false);
+                        writeToFd(fd);
                     }
                 });
             });
         });
     });
+};
+
+// The path Windows itself resolves, or null if it can't: some RAM disk and network drivers
+// don't support that. Node only follows the junctions it sees as links, see leavesFolder().
+Utils.prototype.nativeRealpath = function (/*String*/ path) {
+    const { realpathSync } = this.fs;
+    if (!Utils.isWin || !realpathSync || typeof realpathSync.native !== "function") return null;
+    try {
+        return realpathSync.native(path);
+    } catch (e) {
+        return null;
+    }
+};
+
+// On Windows lstat reports a junction as a link only if its target looks like "\??\C:\dir".
+// With another notation of the same target, like "\??\Global\C:\dir", it is reported as an
+// ordinary folder. Drives that are mounted in a folder look the same as well, so a folder
+// that is a whole drive is accepted.
+Utils.prototype.leavesFolder = function (/*String*/ root, /*String*/ folder) {
+    const isInside = (parent, child) => {
+        parent = parent.toLowerCase();
+        child = child.toLowerCase();
+        return child === parent || child.startsWith(parent.endsWith(pth.sep) ? parent : parent + pth.sep);
+    };
+    const rootReal = this.nativeRealpath(root);
+    const folderReal = rootReal && this.nativeRealpath(folder);
+    if (!folderReal || isInside(rootReal, folderReal)) return false;
+
+    // find out where it leaves, folders on a mounted drive are inside of that drive
+    let current = pth.resolve(root);
+    let parentReal = rootReal;
+    for (const part of pth.relative(current, pth.resolve(folder)).split(pth.sep)) {
+        current = pth.join(current, part);
+        const real = this.nativeRealpath(current);
+        if (!real) continue;
+        if (!isInside(rootReal, real) && !isInside(parentReal, real) && pth.parse(real).root !== real) return true;
+        parentReal = real;
+    }
+    return false;
 };
 
 // Guard extraction against writing through a symlink that already exists inside
@@ -4188,7 +4789,10 @@ Utils.prototype.writeFileToAsync = function (/*String*/ path, /*Buffer*/ content
 // that itself lives under a symlink (e.g. /tmp on macOS) still extracts.
 Utils.prototype.assertPathSafe = function (/*String*/ root, /*String*/ target) {
     const self = this;
-    if (typeof self.fs.lstatSync !== "function") return;
+    // fs functions throw synchronously on a NUL byte, even the callback ones, which
+    // crashes async extraction. lstatSync below would throw as well, but its catch
+    // would mistake that for a path that does not exist yet.
+    if (target.includes("\0")) throw Errors.INVALID_FILENAME();
 
     const resolvedRoot = pth.resolve(root);
     const resolvedTarget = pth.resolve(target);
@@ -4198,7 +4802,14 @@ Utils.prototype.assertPathSafe = function (/*String*/ root, /*String*/ target) {
     // Not under root: sanitize() is responsible for that case; nothing to walk.
     if (!rel || rel === ".." || rel.startsWith(".." + pth.sep) || pth.isAbsolute(rel)) return;
 
+    // On Windows "file.txt:name" is not a file of its own but a hidden stream of file.txt.
+    // It does not exist when file.txt does, so it would be added to an existing file even
+    // without overwrite, and it can hold security information (Zone.Identifier).
+    if (Utils.isWin && rel.includes(":")) throw Errors.INVALID_FILENAME();
+    if (typeof self.fs.lstatSync !== "function") return;
+
     let cur = resolvedRoot;
+    let folder = resolvedRoot;
     for (const part of rel.split(pth.sep)) {
         if (!part || part === ".") continue;
         cur = pth.join(cur, part);
@@ -4209,13 +4820,16 @@ Utils.prototype.assertPathSafe = function (/*String*/ root, /*String*/ target) {
             break; // component does not exist yet: nothing below it can be a symlink
         }
         if (stat.isSymbolicLink()) throw Errors.FILE_IN_THE_WAY(`"${cur}"`);
+        if (stat.isDirectory()) folder = cur;
     }
+    if (folder !== resolvedRoot && self.leavesFolder(resolvedRoot, folder)) throw Errors.FILE_IN_THE_WAY(`"${folder}"`);
 };
 
 Utils.prototype.findFiles = function (/*String*/ path) {
     const self = this;
     const canLstat = typeof self.fs.lstatSync === "function";
-    const rootReal = self.fs.realpathSync(path);
+    const root = path;
+    const rootReal = self.fs.realpathSync(root);
 
     // A symlink whose target lies outside the folder being archived must not be
     // followed: statSync would dereference it and copy the target's contents into
@@ -4245,6 +4859,7 @@ Utils.prototype.findFiles = function (/*String*/ path) {
             if (escapesRoot(path)) return;
 
             const stat = self.fs.statSync(path);
+            if (stat.isDirectory() && self.leavesFolder(root, path)) return;
 
             if (!pattern || pattern.test(path)) {
                 files.push(pth.normalize(path) + (stat.isDirectory() ? self.sep : ""));
@@ -4255,7 +4870,7 @@ Utils.prototype.findFiles = function (/*String*/ path) {
                 // visited. This stops a symlink that points back to an ancestor from
                 // recursing forever until the path fails with ELOOP / ENAMETOOLONG
                 // (issue #541).
-                const realDir = self.fs.realpathSync(path);
+                const realDir = self.nativeRealpath(path) || self.fs.realpathSync(path);
                 if (!visited.has(realDir)) {
                     visited.add(realDir);
                     files = files.concat(findSync(path, pattern, recursive, visited));
@@ -4265,7 +4880,7 @@ Utils.prototype.findFiles = function (/*String*/ path) {
         return files;
     }
 
-    return findSync(path, undefined, true, new Set([rootReal]));
+    return findSync(root, undefined, true, new Set([self.nativeRealpath(root) || rootReal]));
 };
 
 /**
@@ -4283,6 +4898,7 @@ Utils.prototype.findFiles = function (/*String*/ path) {
  */
 Utils.prototype.findFilesAsync = function (dir, cb) {
     const self = this;
+    const root = dir;
     const results = [];
     let finished = false;
     const finish = function (err) {
@@ -4327,7 +4943,7 @@ Utils.prototype.findFilesAsync = function (dir, cb) {
                     }
                     self.fs.stat(file, function (err, stat) {
                         if (err) return done(err);
-                        if (!stat) {
+                        if (!stat || (stat.isDirectory() && self.leavesFolder(root, file))) {
                             if (!--pending) done();
                             return;
                         }
@@ -4338,6 +4954,7 @@ Utils.prototype.findFilesAsync = function (dir, cb) {
                         }
                         self.fs.realpath(file, function (err, realDir) {
                             if (err) return done(err);
+                            realDir = self.nativeRealpath(file) || realDir;
                             if (visited.has(realDir)) {
                                 if (!--pending) done();
                                 return;
@@ -4357,7 +4974,7 @@ Utils.prototype.findFilesAsync = function (dir, cb) {
     self.fs.realpath(dir, function (err, realDir) {
         if (err) return finish(err);
         rootReal = realDir;
-        walk(dir, new Set([realDir]), finish);
+        walk(dir, new Set([self.nativeRealpath(dir) || realDir]), finish);
     });
 };
 
@@ -4390,10 +5007,25 @@ Utils.methodToString = function (/*Number*/ method) {
             return "STORED (" + method + ")";
         case Constants.DEFLATED:
             return "DEFLATED (" + method + ")";
+        case Constants.AES_ENCRYPT:
+            return "AES (" + method + ")";
         default:
             return "UNSUPPORTED (" + method + ")";
     }
 };
+
+// Same result as pth.posix.normalize("/" + path) with windows separators converted, but
+// in linear time: normalize needs quadratic time for names with many ".." elements
+function resolveName(/*string*/ path) {
+    const parts = [];
+    const elements = path.split(/[\\/]/);
+    for (const element of elements) {
+        if (element === "..") parts.pop();
+        else if (element && element !== ".") parts.push(element);
+    }
+    const isFolder = parts.length && elements[elements.length - 1] === "";
+    return "/" + parts.join("/") + (isFolder ? "/" : "");
+}
 
 /**
  * removes ".." style path elements
@@ -4403,7 +5035,7 @@ Utils.methodToString = function (/*Number*/ method) {
 Utils.canonical = function (/*string*/ path) {
     if (!path) return "";
     // trick normalize think path is absolute
-    const safeSuffix = pth.posix.normalize("/" + path.split("\\").join("/"));
+    const safeSuffix = resolveName(path);
     return pth.join(".", safeSuffix);
 };
 
@@ -4416,7 +5048,7 @@ Utils.canonical = function (/*string*/ path) {
 Utils.zipnamefix = function (path) {
     if (!path) return "";
     // trick normalize think path is absolute
-    const safeSuffix = pth.posix.normalize("/" + path.split("\\").join("/"));
+    const safeSuffix = resolveName(path);
     return pth.posix.join(".", safeSuffix);
 };
 
@@ -4451,12 +5083,15 @@ Utils.sanitize = function (/*string*/ prefix, /*string*/ name) {
     return pth.normalize(pth.join(prefix, pth.basename(name)));
 };
 
-// converts buffer, Uint8Array, string types to buffer
-Utils.toBuffer = function toBuffer(/*buffer, Uint8Array, string*/ input, /* function */ encoder) {
+// converts buffer, Uint8Array, ArrayBuffer, string types to buffer
+Utils.toBuffer = function toBuffer(/*buffer, Uint8Array, ArrayBuffer, string*/ input, /* function */ encoder) {
     if (Buffer.isBuffer(input)) {
         return input;
     } else if (input instanceof Uint8Array) {
         return Buffer.from(input);
+    } else if (input instanceof ArrayBuffer) {
+        // through a Uint8Array to copy the data, Buffer.from(input) would share it
+        return Buffer.from(new Uint8Array(input));
     } else {
         // expect string all other values are invalid and return empty buffer
         return typeof input === "string" ? encoder(input) : Buffer.alloc(0);
@@ -4494,7 +5129,8 @@ Utils.fromDate2DOS = function (val) {
         date = (((val.getFullYear() - 1980) & 0x7f) << 9) | ((val.getMonth() + 1) << 5) | val.getDate();
         time = (val.getHours() << 11) | (val.getMinutes() << 5) | (val.getSeconds() >> 1);
     }
-    return (date << 16) | time;
+    // unsigned, years from 2044 on use the highest bit
+    return ((date << 16) | time) >>> 0;
 };
 
 Utils.isWin = isWin; // Do we have windows system
@@ -4519,13 +5155,30 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
         uncompressedData = null,
         _extra = Buffer.alloc(0),
         _extralocal = Buffer.alloc(0),
-        _efs = true;
+        _efs = true,
+        aes = null, // how the data is encrypted, from the AES extra field
+        unencrypted = null, // values from before the entry was encrypted for saving
+        // stored in the DOS encoding instead of UTF-8
+        isDosName = false,
+        isDosComment = false;
 
     // assign options
     const opts = options;
 
     const decoder = typeof opts.decoder === "object" ? opts.decoder : Utils.decoder;
     _efs = decoder.hasOwnProperty("efs") ? decoder.efs : false;
+
+    // Many tools write UTF-8 without marking it, so only text that cannot be UTF-8 is
+    // read as DOS text. A custom decoder decides for itself.
+    function isDosText(value) {
+        return decoder === Utils.decoder && value instanceof Uint8Array && !_centralHeader.flags_efs && !decoder.isUTF8(value);
+    }
+
+    function decodeText(data, isDos) {
+        return isDos ? decoder.decodeCP437(data) : decoder.decode(data);
+    }
+
+    const badCRC = () => Utils.Errors.BAD_CRC(`"${decodeText(_entryName, isDosName)}"`);
 
     function getCompressedDataFromZip() {
         //if (!input || !Buffer.isBuffer(input)) {
@@ -4546,6 +5199,10 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
     }
 
     function crc32OK(data) {
+        // Version 2 of the AES format has no crc-32. The data was authenticated already, but
+        // not the headers, which tell how to unpack it.
+        if (isAes() && aes.version === 2) return data.length === _centralHeader.size;
+
         // When bit 3 (0x08) of the general-purpose flags is set, the crc-32 and
         // sizes were unknown when the local file header was written, so that
         // header carries placeholder zeros and the real values are repeated in a
@@ -4565,6 +5222,63 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
         return Utils.crc32(data) === expectedCrc;
     }
 
+    const isAes = () => _centralHeader.encrypted && _centralHeader.method === Constants.AES_ENCRYPT;
+
+    // Encrypts compressed data for saving, if there is a password. Files that are encrypted
+    // already stay as they are.
+    function encrypt(/*Buffer*/ data) {
+        const { encryption } = opts;
+        if (!encryption || _isDirectory || _centralHeader.encrypted) return data;
+        const { password, strength } = encryption;
+        const { flags, method, version, crc, size, compressedSize } = _centralHeader;
+        unencrypted = { header: { flags, method, version, crc, size, compressedSize }, extra: _extra, extraLocal: _extralocal };
+
+        const result = strength ? Methods.Aes.encrypt(data, strength, password) : Methods.ZipCrypto.encrypt(data, _centralHeader, password);
+        // without bit 3 the password is verified against the crc-32
+        _centralHeader.flags = (flags | Constants.FLG_ENC) & ~Constants.FLG_DESC;
+        _centralHeader.compressedSize = result.length;
+        if (method === Constants.STORED) _centralHeader.size = data.length;
+        if (strength) {
+            // version 2 of the format: a crc-32 would reveal the content of short files
+            const field = Buffer.from([0, 0, 7, 0, 2, 0, 0x41, 0x45, strength, 0, 0]);
+            field.writeUInt16LE(Constants.ID_AES, 0);
+            field.writeUInt16LE(method, 9);
+            _extra = Buffer.concat([field, removeField(_extra, Constants.ID_AES)]);
+            _extralocal = Buffer.concat([field, removeField(_extralocal, Constants.ID_AES)]);
+            _centralHeader.method = Constants.AES_ENCRYPT;
+            _centralHeader.crc = 0;
+        }
+        _centralHeader.version = Math.max(version, strength ? 51 : 20);
+        return result;
+    }
+
+    // The archive reads its entries again after saving. This one still has the old data.
+    function undoEncryption() {
+        if (!unencrypted) return;
+        Object.assign(_centralHeader, unencrypted.header);
+        _extra = unencrypted.extra;
+        _extralocal = unencrypted.extraLocal;
+        _centralHeader.extraLength = _extra.length;
+        unencrypted = null;
+    }
+
+    function getDecryptedData(/*String, Buffer*/ pass) {
+        const data = getCompressedDataFromZip();
+        const { size } = _centralHeader;
+        if (!_centralHeader.encrypted || (!data.length && !(isAes() && size))) return data;
+        if ((pass === undefined || pass === null) && opts.encryption) pass = opts.encryption.password;
+        if ("string" !== typeof pass && !Buffer.isBuffer(pass)) {
+            throw Utils.Errors.INVALID_PASS_PARAM();
+        }
+        if (!isAes()) return Methods.ZipCrypto.decrypt(data, _centralHeader, pass);
+        if (!aes) throw Utils.Errors.UNKNOWN_ENCRYPTION();
+        const content = Methods.Aes.decrypt(data, aes.strength, pass);
+        // The headers are not authenticated, and option maxSize relies on the declared size.
+        // Compressed content is compared after unpacking it.
+        if (content.length !== size && (aes.method === Constants.STORED || !content.length)) throw Utils.Errors.DAMAGED_ENCRYPTION();
+        return content;
+    }
+
     function decompress(/*Boolean*/ async, /*Function*/ callback, /*String, Buffer*/ pass) {
         if (typeof callback === "undefined" && typeof async === "string") {
             pass = async;
@@ -4579,20 +5293,7 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
 
         var compressedData;
         try {
-            compressedData = getCompressedDataFromZip();
-
-            if (compressedData.length === 0) {
-                // File is empty, nothing to decompress.
-                if (async && callback) callback(compressedData);
-                return compressedData;
-            }
-
-            if (_centralHeader.encrypted) {
-                if ("string" !== typeof pass && !Buffer.isBuffer(pass)) {
-                    throw Utils.Errors.INVALID_PASS_PARAM();
-                }
-                compressedData = Methods.ZipCrypto.decrypt(compressedData, _centralHeader, pass);
-            }
+            compressedData = getDecryptedData(pass);
         } catch (err) {
             // These synchronous parse/setup steps run before any callback fires.
             // In async mode a malformed local header (e.g. a bad LOC offset) would
@@ -4605,9 +5306,16 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
             throw err;
         }
 
+        if (compressedData.length === 0) {
+            // File is empty, nothing to decompress. Not inside of the try block: an error
+            // thrown by the callback would call it again.
+            if (async && callback) callback(compressedData);
+            return compressedData;
+        }
+
         var data;
 
-        switch (_centralHeader.method) {
+        switch (isAes() ? aes.method : _centralHeader.method) {
             case Utils.Constants.STORED:
                 // STORED entries are not compressed, so the uncompressed output is
                 // exactly the bytes present in the archive. Allocate from the real
@@ -4617,8 +5325,11 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
                 data = Buffer.alloc(compressedData.length);
                 compressedData.copy(data);
                 if (!crc32OK(data)) {
-                    if (async && callback) callback(data, Utils.Errors.BAD_CRC()); //si added error
-                    throw Utils.Errors.BAD_CRC();
+                    if (async && callback) {
+                        callback(data, badCRC());
+                        return data;
+                    }
+                    throw badCRC();
                 } else {
                     //si added otherwise did not seem to return data.
                     if (async && callback) callback(data);
@@ -4633,7 +5344,7 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
                 if (!async) {
                     data = inflater.inflate();
                     if (!crc32OK(data)) {
-                        throw Utils.Errors.BAD_CRC(`"${decoder.decode(_entryName)}"`);
+                        throw badCRC();
                     }
                     return data;
                 } else {
@@ -4644,7 +5355,7 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
                             // the empty placeholder buffer against the CRC
                             callback(Buffer.alloc(0), err);
                         } else if (!crc32OK(result)) {
-                            callback(result, Utils.Errors.BAD_CRC()); //si added error
+                            callback(result, badCRC()); //si added error
                         } else {
                             callback(result);
                         }
@@ -4652,16 +5363,23 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
                 }
                 break;
             default:
-                if (async && callback) callback(Buffer.alloc(0), Utils.Errors.UNKNOWN_METHOD());
+                if (async && callback) {
+                    callback(Buffer.alloc(0), Utils.Errors.UNKNOWN_METHOD());
+                    return Buffer.alloc(0);
+                }
                 throw Utils.Errors.UNKNOWN_METHOD();
         }
     }
 
     function compress(/*Boolean*/ async, /*Function*/ callback) {
-        if ((!uncompressedData || !uncompressedData.length) && Buffer.isBuffer(input)) {
+        undoEncryption();
+        if ((!uncompressedData || !uncompressedData.length) && !_centralHeader.changed && Buffer.isBuffer(input)) {
             // no data set or the data wasn't changed to require recompression
-            if (async && callback) callback(getCompressedDataFromZip());
-            return getCompressedDataFromZip();
+            // read once: the callback moves the entry to its new offset, where a second
+            // read would look for the local header in the wrong place
+            const zipData = getCompressedDataFromZip();
+            if (async && callback) callback(zipData);
+            return zipData;
         }
 
         if (uncompressedData.length && !_isDirectory) {
@@ -4706,6 +5424,7 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
     }
 
     function parseExtra(data) {
+        aes = null;
         try {
             var offset = 0;
             var signature, size, part;
@@ -4718,6 +5437,8 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
                 offset += size;
                 if (Constants.ID_ZIP64 === signature) {
                     parseZip64ExtendedInformation(part);
+                } else if (Constants.ID_AES === signature) {
+                    parseAes(part);
                 }
             }
         } catch (error) {
@@ -4725,51 +5446,76 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
         }
     }
 
-    //Override header field values with values from the ZIP64 extra field
-    function parseZip64ExtendedInformation(data) {
-        var size, compressedSize, offset, diskNumStart;
+    // version, "AE", strength of the key and the real compression method
+    function parseAes(data) {
+        if (data.length < 7) return;
+        const version = data.readUInt16LE(0);
+        const strength = data[4];
+        if ((version !== 1 && version !== 2) || data.toString("latin1", 2, 4) !== "AE" || strength < 1 || strength > 3) return;
+        aes = { version, strength, method: data.readUInt16LE(5) };
+    }
 
-        if (data.length >= Constants.EF_ZIP64_SCOMP) {
-            size = readUInt64LE(data, Constants.EF_ZIP64_SUNCOMP);
-            if (_centralHeader.size === Constants.EF_ZIP64_OR_32) {
-                _centralHeader.size = size;
-            }
+    // Override header field values with values from the ZIP64 extra field. It only has the
+    // values whose header field is 0xFFFFFFFF, always in this order, so the position of a
+    // value depends on the ones before it (APPNOTE 4.5.3).
+    function parseZip64ExtendedInformation(data) {
+        let position = 0;
+        for (const field of ["size", "compressedSize", "offset"]) {
+            if (_centralHeader[field] !== Constants.EF_ZIP64_OR_32) continue;
+            _centralHeader[field] = readUInt64LE(data, position);
+            position += 8;
         }
-        if (data.length >= Constants.EF_ZIP64_RHO) {
-            compressedSize = readUInt64LE(data, Constants.EF_ZIP64_SCOMP);
-            if (_centralHeader.compressedSize === Constants.EF_ZIP64_OR_32) {
-                _centralHeader.compressedSize = compressedSize;
-            }
+        if (_centralHeader.diskNumStart === Constants.EF_ZIP64_OR_16 && data.length >= position + 4) {
+            _centralHeader.diskNumStart = data.readUInt32LE(position);
         }
-        if (data.length >= Constants.EF_ZIP64_DSN) {
-            offset = readUInt64LE(data, Constants.EF_ZIP64_RHO);
-            if (_centralHeader.offset === Constants.EF_ZIP64_OR_32) {
-                _centralHeader.offset = offset;
-            }
+    }
+
+    // Replaces the ZIP64 extra field: the one that was read has the values from before
+    function updateZip64(/*Buffer*/ extra, /*Number[]*/ values) {
+        if (!extra.length && !values.length) return extra;
+        const parts = [];
+        if (values.length) {
+            const field = Buffer.alloc(4 + values.length * 8);
+            field.writeUInt16LE(Constants.ID_ZIP64, 0);
+            field.writeUInt16LE(values.length * 8, 2);
+            values.forEach((value, i) => Utils.writeBigUInt64LE(field, value, 4 + i * 8));
+            parts.push(field);
         }
-        if (data.length >= Constants.EF_ZIP64_DSN + 4) {
-            diskNumStart = data.readUInt32LE(Constants.EF_ZIP64_DSN);
-            if (_centralHeader.diskNumStart === Constants.EF_ZIP64_OR_16) {
-                _centralHeader.diskNumStart = diskNumStart;
-            }
+        parts.push(removeField(extra, Constants.ID_ZIP64));
+        return Buffer.concat(parts);
+    }
+
+    function removeField(/*Buffer*/ extra, /*Number*/ id) {
+        const parts = [];
+        let offset = 0;
+        while (offset + 4 <= extra.length) {
+            const end = offset + 4 + extra.readUInt16LE(offset + 2);
+            if (extra.readUInt16LE(offset) !== id) parts.push(extra.slice(offset, end));
+            offset = end;
         }
+        parts.push(extra.slice(offset)); // padding
+        return Buffer.concat(parts);
     }
 
     return {
         get entryName() {
-            return decoder.decode(_entryName);
+            return decodeText(_entryName, isDosName);
         },
         get rawEntryName() {
             return _entryName;
         },
         set entryName(val) {
             _entryName = Utils.toBuffer(val, decoder.encode);
+            isDosName = isDosText(val);
+            // name and comment share the UTF-8 mark
+            if (typeof val === "string" && isDosComment) this.comment = this.comment;
             var lastChar = _entryName[_entryName.length - 1];
             _isDirectory = lastChar === 47 || lastChar === 92;
             _centralHeader.fileNameLength = _entryName.length;
         },
 
         get efs() {
+            if (isDosName || isDosComment) return false;
             if (typeof _efs === "function") {
                 return _efs(this.entryName);
             } else {
@@ -4787,16 +5533,19 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
         },
 
         get comment() {
-            return decoder.decode(_comment);
+            return decodeText(_comment, isDosComment);
         },
         set comment(val) {
-            _comment = Utils.toBuffer(val, decoder.encode);
+            const comment = Utils.toBuffer(val, decoder.encode);
+            if (comment.length > 0xffff) throw Utils.Errors.COMMENT_TOO_LONG();
+            _comment = comment;
+            isDosComment = isDosText(val);
+            if (typeof val === "string" && isDosName) this.entryName = this.entryName;
             _centralHeader.commentLength = _comment.length;
-            if (_comment.length > 0xffff) throw Utils.Errors.COMMENT_TOO_LONG();
         },
 
         get name() {
-            const n = decoder.decode(_entryName);
+            const n = this.entryName;
             // For directories the name is the last path segment; drop the trailing
             // separator first so "a/b/c/" yields "c" and not "" (issue #466).
             return _isDirectory
@@ -4818,20 +5567,39 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
             compress(true, callback);
         },
 
+        encrypt,
+
         setData: function (value) {
+            undoEncryption();
             uncompressedData = Utils.toBuffer(value, Utils.decoder.encode);
+            // new content is only encrypted when the archive has a password
+            if (!_isDirectory) _centralHeader.flags &= ~Utils.Constants.FLG_ENC;
+            if (aes) {
+                aes = null;
+                _extra = removeField(_extra, Constants.ID_AES);
+                _extralocal = removeField(_extralocal, Constants.ID_AES);
+                _centralHeader.extraLength = _extra.length;
+            }
             if (!_isDirectory && uncompressedData.length) {
                 _centralHeader.size = uncompressedData.length;
                 _centralHeader.method = Utils.Constants.DEFLATED;
-                _centralHeader.crc = Utils.crc32(value);
+                _centralHeader.crc = Utils.crc32(uncompressedData);
                 _centralHeader.changed = true;
             } else {
                 // folders and blank files should be stored
                 _centralHeader.method = Utils.Constants.STORED;
+                if (!_isDirectory) {
+                    // drop the previous content
+                    _centralHeader.size = 0;
+                    _centralHeader.compressedSize = 0;
+                    _centralHeader.crc = 0;
+                    _centralHeader.changed = true;
+                }
             }
         },
 
         getData: function (pass) {
+            undoEncryption();
             if (_centralHeader.changed) {
                 return uncompressedData;
             } else {
@@ -4840,6 +5608,7 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
         },
 
         getDataAsync: function (/*Function*/ callback, pass) {
+            undoEncryption();
             if (_centralHeader.changed) {
                 callback(uncompressedData);
             } else {
@@ -4864,6 +5633,7 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
 
         packCentralHeader: function () {
             _centralHeader.flags_efs = this.efs;
+            _extra = updateZip64(_extra, _centralHeader.zip64Values);
             _centralHeader.extraLength = _extra.length;
             // 1. create header (buffer)
             var header = _centralHeader.centralHeaderToBinary();
@@ -4882,6 +5652,7 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
         packLocalHeader: function () {
             let addpos = 0;
             _centralHeader.flags_efs = this.efs;
+            _extralocal = updateZip64(_extralocal, _centralHeader.zip64LocalValues);
             _centralHeader.extraLocalLength = _extralocal.length;
             // 1. construct local header Buffer
             const localHeaderBuf = _centralHeader.localHeaderToBinary();
@@ -4895,7 +5666,6 @@ module.exports = function (/** object */ options, /*Buffer*/ input) {
             addpos += _entryName.length;
             // 2.3 add extra field
             _extralocal.copy(localHeader, addpos);
-            addpos += _extralocal.length;
 
             return localHeader;
         },
@@ -4941,13 +5711,24 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
         _comment = Buffer.alloc(0),
         mainHeader = new Headers.MainHeader(),
         loadedEntries = false;
-    var password = null;
-    const temporary = new Set();
+    // Folders that have no entry of their own but contain entries. They are created on
+    // demand: a deeply nested name has thousands of parents, so creating them all up
+    // front lets a tiny archive exhaust CPU and memory.
+    const implicitFolders = new Map();
+    const deletedFolders = new Set();
+    let entryNames = []; // names of all entries, except the added ones
+    let entryNamesSorted = false;
+    let addedNames = []; // sorted into entryNames when they are needed
+    const unusualNames = new Map(); // files like "./a.txt", by the name they are extracted to
+
+    let directoryEnd = 0; // where the central directory has to end
+    let ambiguous = false; // there are several END headers to choose from
+    let isUntrusted = Boolean(inBuffer); // the loaded archive, not one that was saved here
 
     // assign options
     const opts = options;
 
-    const { noSort, decoder } = opts;
+    const { noSort, decoder, maxSize } = opts;
 
     if (inBuffer) {
         // is a memory buffer
@@ -4957,42 +5738,151 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
         loadedEntries = true;
     }
 
-    function makeTemporaryFolders() {
-        const foldersList = new Set();
-
-        // Make list of all folders in file
-        for (const elem of Object.keys(entryTable)) {
-            const elements = elem.split("/");
-            elements.pop(); // filename
-            if (!elements.length) continue; // no folders
-            for (let i = 0; i < elements.length; i++) {
-                const sub = elements.slice(0, i + 1).join("/") + "/";
-                foldersList.add(sub);
-            }
+    // index of the first entry name after the given one
+    function findNameAfter(/*String*/ name) {
+        let low = 0;
+        let high = entryNames.length;
+        while (low < high) {
+            const mid = (low + high) >>> 1;
+            if (entryNames[mid] <= name) low = mid + 1;
+            else high = mid;
         }
+        return low;
+    }
 
-        // create missing folders as temporary
-        for (const elem of foldersList) {
-            if (!(elem in entryTable)) {
-                const tempfolder = new ZipEntry(opts);
-                tempfolder.entryName = elem;
-                tempfolder.attr = 0x10;
-                tempfolder.temporary = true;
-                entryList.push(tempfolder);
-                entryTable[tempfolder.entryName] = tempfolder;
-                temporary.add(tempfolder);
+    function sortNames() {
+        if (addedNames.length > 100) {
+            entryNames = entryNames.concat(addedNames);
+            entryNamesSorted = false;
+            addedNames = [];
+        }
+        if (!entryNamesSorted) {
+            entryNames.sort();
+            entryNamesSorted = true;
+        }
+        // sorting again for a few names is slow when files are added one by one
+        for (const name of addedNames) entryNames.splice(findNameAfter(name), 0, name);
+        addedNames = [];
+    }
+
+    // index of the first name inside the folder, the rest follow it
+    function findInFolder(/*String*/ folder) {
+        sortNames();
+        return findNameAfter(folder);
+    }
+
+    function getImplicitFolder(/*String*/ name) {
+        if (typeof name !== "string" || !name.endsWith("/") || deletedFolders.has(name)) return null;
+
+        const index = findInFolder(name);
+        if (index === entryNames.length || !entryNames[index].startsWith(name)) return null;
+        let folder = implicitFolders.get(name);
+        if (!folder) {
+            folder = new ZipEntry(opts);
+            folder.entryName = name;
+            folder.attr = 0x10;
+            folder.temporary = true;
+            implicitFolders.set(name, folder);
+        }
+        return folder;
+    }
+
+    function countImplicitFolders(/*String*/ parent) {
+        let count = 0;
+        let previous = parent;
+        for (let i = findInFolder(parent); i < entryNames.length && entryNames[i].startsWith(parent); i++) {
+            const name = entryNames[i];
+            // names are sorted, so only the part that differs from the previous name
+            // can contain folders that were not counted yet
+            let pos = 0;
+            while (pos < previous.length && name[pos] === previous[pos]) pos++;
+            while ((pos = name.indexOf("/", pos)) !== -1) {
+                count++;
+                pos++;
+            }
+            if (name.endsWith("/")) count--; // has an entry of its own
+            previous = name;
+        }
+        return count;
+    }
+
+    function hasSignature(/*Number*/ position, /*Number*/ signature) {
+        return position >= 0 && position + 4 <= inBuffer.length && inBuffer.readUInt32LE(position) === signature;
+    }
+
+    // Tools find the central directory by its offset or by its size (it ends at the END
+    // header), and its last entry by the number of entries or by the size. An archive where
+    // that makes a difference shows other entries to a virus scanner than it extracts.
+    // Wrong values that leave only one way to read the archive are accepted.
+    function hasAmbiguousStart() {
+        const { diskEntries, totalEntries, size, offset } = mainHeader;
+        if (ambiguous || diskEntries !== totalEntries) return true;
+        if (diskEntries > 0 && size === 0) return true;
+        const start = directoryEnd - size;
+        const { CENSIG } = Utils.Constants;
+        return start !== offset && hasSignature(start, CENSIG) && (diskEntries === 0 || hasSignature(offset, CENSIG));
+    }
+
+    function hasAmbiguousEnd(/*Number*/ end) {
+        return end > directoryEnd || (end < directoryEnd && hasSignature(end, Utils.Constants.CENSIG));
+    }
+
+    // Data in front of the archive makes all positions in it too small. The size of the
+    // central directory tells where it really starts. Only used when there is nothing at
+    // the given offset, so an archive that is fine is never read in another way.
+    function getLeadingBytes() {
+        const { diskEntries, size, offset } = mainHeader;
+        const { CENSIG } = Utils.Constants;
+        const start = directoryEnd - size;
+        if (diskEntries === 0 || start <= offset || hasSignature(offset, CENSIG) || !hasSignature(start, CENSIG)) return 0;
+        return start - offset;
+    }
+
+    // Tools that do not correct the positions must not find other files
+    function correctOffsets(/*Number*/ leadingBytes, /*Number*/ end) {
+        const { LOCSIG } = Utils.Constants;
+        if (end !== directoryEnd) throw Utils.Errors.AMBIGUOUS_DIRECTORY();
+        for (const { header } of entryList) {
+            if (hasSignature(header.offset, LOCSIG)) throw Utils.Errors.AMBIGUOUS_DIRECTORY();
+            if (!hasSignature(header.offset + leadingBytes, LOCSIG)) throw Utils.Errors.INVALID_CEN();
+            header.offset += leadingBytes;
+        }
+    }
+
+    // Entries that share their data unpack to far more than a compressed file of that size
+    // could contain. The central directory is not available for data either.
+    function rejectOverlaps(/*Number*/ directoryStart, /*Number*/ directoryStop) {
+        const { LOCSIG, LOCHDR, LOCNAM, LOCEXT } = Utils.Constants;
+        const ranges = [{ start: directoryStart, stop: directoryStop, entry: null }];
+        for (const entry of entryList) {
+            const start = entry.header.offset;
+            // reading such an entry fails, the others are still usable
+            if (start + LOCHDR > inBuffer.length || !hasSignature(start, LOCSIG)) continue;
+            const nameAndExtra = inBuffer.readUInt16LE(start + LOCNAM) + inBuffer.readUInt16LE(start + LOCEXT);
+            ranges.push({ start, stop: start + LOCHDR + nameAndExtra + entry.header.compressedSize, entry });
+        }
+        ranges.sort((a, b) => a.start - b.start);
+        for (let i = 1; i < ranges.length; i++) {
+            if (ranges[i].start < ranges[i - 1].stop) {
+                const entry = ranges[i].entry || ranges[i - 1].entry;
+                throw Utils.Errors.OVERLAPPING_ENTRIES(`"${entry.entryName}"`);
             }
         }
     }
 
     function readEntries() {
-        loadedEntries = true;
         entryTable = Object.create(null);
         if (mainHeader.diskEntries > (inBuffer.length - mainHeader.offset) / Utils.Constants.CENHDR) {
             throw Utils.Errors.DISK_ENTRY_TOO_LARGE();
         }
+        if (hasAmbiguousStart()) throw Utils.Errors.AMBIGUOUS_DIRECTORY();
         entryList = new Array(mainHeader.diskEntries); // total number of entries
-        var index = mainHeader.offset; // offset of first CEN header
+        const files = new Set();
+        let unpackedSize = 0;
+        unusualNames.clear();
+        const leadingBytes = getLeadingBytes();
+        const directoryStart = mainHeader.offset + leadingBytes;
+        var index = directoryStart; // offset of first CEN header
         for (var i = 0; i < entryList.length; i++) {
             var tmp = index,
                 entry = new ZipEntry(opts, inBuffer);
@@ -5006,68 +5896,113 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
 
             if (entry.header.commentLength) entry.comment = inBuffer.slice(tmp, tmp + entry.header.commentLength);
 
+            if (isUntrusted) {
+                // Unpacking stops at the declared size. Stored entries are copied as they
+                // are, whatever size they declare.
+                const { size, compressedSize, method } = entry.header;
+                unpackedSize += method === Utils.Constants.STORED ? Math.max(size, compressedSize) : size;
+                if (unpackedSize > maxSize) throw Utils.Errors.MAX_SIZE_EXCEEDED(String(maxSize));
+            }
+
             index += entry.header.centralHeaderSize;
 
-            // Reject archives that declare the same entry name twice. adm-zip keeps
-            // every entry in entryList but only the last in entryTable, so getEntry()
-            // (table) and extractAllTo() (list) could resolve one name to different
-            // content: an app that validates entry bytes via getEntry() before
-            // extracting could approve one file while a different one lands on disk
-            // (GHSA-p634-w6r4-rjp2). Fail closed on the ambiguity.
-            if (entry.entryName in entryTable) {
-                throw Utils.Errors.DUPLICATE_ENTRY(`"${entry.entryName}"`);
+            // Reject archives with two entries for the same file. getEntry() finds
+            // entries by name while extractAllTo() writes all of them, so an app that
+            // validates an entry before extracting could approve one content while a
+            // different one lands on disk (GHSA-p634-w6r4-rjp2). Compare the names the
+            // way extraction resolves them, "./a" and "x/../a" are both written to "a".
+            const name = entry.entryName;
+            const resolved = entry.isDirectory ? name : Utils.zipnamefix(name);
+            if (name in entryTable || files.has(resolved)) {
+                throw Utils.Errors.DUPLICATE_ENTRY(`"${name}"`);
+            }
+            if (!entry.isDirectory) {
+                files.add(resolved);
+                if (resolved !== name) unusualNames.set(resolved, name);
             }
 
             entryList[i] = entry;
-            entryTable[entry.entryName] = entry;
+            entryTable[name] = entry;
         }
-        temporary.clear();
-        makeTemporaryFolders();
+        if (hasAmbiguousEnd(index)) throw Utils.Errors.AMBIGUOUS_DIRECTORY();
+        if (leadingBytes) correctOffsets(leadingBytes, index);
+        if (isUntrusted) rejectOverlaps(directoryStart, index);
+        isUntrusted = false;
+        implicitFolders.clear();
+        deletedFolders.clear();
+        entryNames = Object.keys(entryTable);
+        entryNamesSorted = false;
+        addedNames = [];
+        // only now: after an error the next access has to fail again instead of using
+        // the entries that were read so far
+        loadedEntries = true;
     }
 
     function readMainHeader(/*Boolean*/ readNow) {
-        var i = inBuffer.length - Utils.Constants.ENDHDR, // END header size
-            max = Math.max(0, i - 0xffff), // 0xFFFF is the max zip file comment length
-            n = max,
-            endStart = inBuffer.length,
-            endOffset = -1, // Start offset of the END header
-            commentEnd = 0;
+        const { ENDHDR, ENDSIG, ENDCOM, ENDSUB, ENDTOT, ENDSIZ, ENDOFF, END64HDR, END64SIG, END64OFF, ZIP64HDR, ZIP64SIG, ZIP64SIZE, ZIP64LEAD } = Utils.Constants;
 
         // option to search header form entire file
         const trailingSpace = typeof opts.trailingSpace === "boolean" ? opts.trailingSpace : false;
-        if (trailingSpace) max = 0;
+        // 0xFFFF is the max zip file comment length
+        const searchStart = trailingSpace ? 0 : Math.max(0, inBuffer.length - ENDHDR - 0xffff);
+        const searched = inBuffer.slice(searchStart);
+        const findBefore = (signature, /*Number*/ position) => {
+            if (position < searchStart) return -1;
+            const bytes = Buffer.alloc(4);
+            bytes.writeUInt32LE(signature, 0);
+            const index = searched.lastIndexOf(bytes, position - searchStart);
+            return index === -1 ? -1 : searchStart + index;
+        };
 
-        for (i; i >= n; i--) {
-            if (inBuffer[i] !== 0x50) continue; // quick check that the byte is 'P'
-            if (inBuffer.readUInt32LE(i) === Utils.Constants.ENDSIG) {
-                // "PK\005\006"
-                endOffset = i;
-                commentEnd = i;
-                endStart = i + Utils.Constants.ENDHDR;
-                // We already found a regular signature, let's look just a bit further to check if there's any zip64 signature
-                n = i - Utils.Constants.END64HDR;
-                continue;
-            }
+        // The last END header counts, "PK\005\006"
+        const commentEnd = findBefore(ENDSIG, inBuffer.length - ENDHDR);
+        if (commentEnd === -1) throw Utils.Errors.INVALID_FORMAT();
+        let endOffset = commentEnd; // Start offset of the END header
+        let endStart = commentEnd + ENDHDR;
 
-            if (inBuffer.readUInt32LE(i) === Utils.Constants.END64SIG) {
-                // Found a zip64 signature, let's continue reading the whole zip64 record
-                n = max;
-                continue;
-            }
-
-            if (inBuffer.readUInt32LE(i) === Utils.Constants.ZIP64SIG) {
-                // Found the zip64 record, let's determine it's size
-                endOffset = i;
-                endStart = i + Utils.readBigUInt64LE(inBuffer, i + Utils.Constants.ZIP64SIZE) + Utils.Constants.ZIP64LEAD;
-                break;
-            }
+        // Tools that expect the comment to reach the end of the file skip headers where it
+        // does not, and use an earlier one instead
+        const reachesEnd = (/*Number*/ position) => position + ENDHDR + inBuffer.readUInt16LE(position + ENDCOM) === inBuffer.length;
+        if (!reachesEnd(commentEnd)) {
+            let earlier = commentEnd;
+            while (!ambiguous && (earlier = findBefore(ENDSIG, earlier - 1)) !== -1) ambiguous = reachesEnd(earlier);
         }
 
-        if (endOffset == -1) throw Utils.Errors.INVALID_FORMAT();
+        const locator = commentEnd - END64HDR;
+        if (hasSignature(locator, END64SIG)) {
+            // Found a zip64 locator, the zip64 record is directly before it
+            const position = Utils.readBigUInt64LE(inBuffer, locator + END64OFF);
+            let record = findBefore(ZIP64SIG, locator - ZIP64HDR);
+            if (position <= locator - ZIP64HDR && hasSignature(position, ZIP64SIG)) {
+                if (record !== -1 && record !== position) ambiguous = true;
+                record = position;
+            }
+            if (record !== -1) {
+                // Found the zip64 record, let's determine it's size
+                endOffset = record;
+                endStart = record + Utils.readBigUInt64LE(inBuffer, record + ZIP64SIZE) + ZIP64LEAD;
+            }
+        }
+        directoryEnd = endOffset;
 
         mainHeader.loadFromBinary(inBuffer.slice(endOffset, endStart));
         if (mainHeader.commentLength) {
-            _comment = inBuffer.slice(commentEnd + Utils.Constants.ENDHDR);
+            // there can be other data behind it, or it was cut off
+            _comment = inBuffer.slice(commentEnd + ENDHDR, commentEnd + ENDHDR + mainHeader.commentLength);
+            mainHeader.commentLength = _comment.length;
+        }
+        if (endOffset !== commentEnd) {
+            // values that fit are in both headers and not every tool prefers the zip64 ones
+            const differs = (/*Number*/ value, /*Number*/ limit, /*Number*/ value64) => value !== limit && value !== value64;
+            const { EF_ZIP64_OR_16, EF_ZIP64_OR_32 } = Utils.Constants;
+            if (
+                differs(inBuffer.readUInt16LE(commentEnd + ENDSUB), EF_ZIP64_OR_16, mainHeader.diskEntries) ||
+                differs(inBuffer.readUInt16LE(commentEnd + ENDTOT), EF_ZIP64_OR_16, mainHeader.totalEntries) ||
+                differs(inBuffer.readUInt32LE(commentEnd + ENDSIZ), EF_ZIP64_OR_32, mainHeader.size) ||
+                differs(inBuffer.readUInt32LE(commentEnd + ENDOFF), EF_ZIP64_OR_32, mainHeader.offset)
+            ) {
+                ambiguous = true;
+            }
         }
         if (readNow) readEntries();
     }
@@ -5094,7 +6029,7 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
             if (!loadedEntries) {
                 readEntries();
             }
-            return entryList.filter((e) => !temporary.has(e));
+            return entryList.slice();
         },
 
         /**
@@ -5105,7 +6040,9 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
             return decoder.decode(_comment);
         },
         set comment(val) {
-            _comment = Utils.toBuffer(val, decoder.encode);
+            const comment = Utils.toBuffer(val, decoder.encode);
+            if (comment.length > 0xffff) throw Utils.Errors.COMMENT_TOO_LONG();
+            _comment = comment;
             mainHeader.commentLength = _comment.length;
         },
 
@@ -5125,13 +6062,14 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
          * Returns a reference to the entry with the given name or null if entry is inexistent
          *
          * @param entryName
+         * @param {boolean} [implicit] - also find folders that only exist in the names of other entries
          * @return ZipEntry
          */
-        getEntry: function (/*String*/ entryName) {
+        getEntry: function (/*String*/ entryName, implicit = true) {
             if (!loadedEntries) {
                 readEntries();
             }
-            return entryTable[entryName] || null;
+            return entryTable[entryName] || (implicit ? getImplicitFolder(entryName) : null);
         },
 
         /**
@@ -5143,8 +6081,17 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
             if (!loadedEntries) {
                 readEntries();
             }
+            // replace an entry for the same file, the saved archive would be rejected
+            if (unusualNames.has(entry.entryName)) this.deleteEntry(unusualNames.get(entry.entryName));
+            const name = entry.entryName;
+            addedNames.push(name);
+            implicitFolders.delete(name);
+            // deleted folders exist again when something is added to them
+            for (let pos = name.indexOf("/"); pos !== -1 && deletedFolders.size > 0; pos = name.indexOf("/", pos + 1)) {
+                deletedFolders.delete(name.slice(0, pos + 1));
+            }
             entryList.push(entry);
-            entryTable[entry.entryName] = entry;
+            entryTable[name] = entry;
             mainHeader.totalEntries = entryList.length;
         },
 
@@ -5153,16 +6100,29 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
          *
          * If the entry is a directory, then all nested files and directories will be removed
          * @param entryName
+         * @param {boolean} [withsubfolders] - if false, the content of a directory is kept
          * @returns {void}
          */
         deleteFile: function (/*String*/ entryName, withsubfolders = true) {
             if (!loadedEntries) {
                 readEntries();
             }
-            const entry = entryTable[entryName];
-            const list = this.getEntryChildren(entry, withsubfolders).map((child) => child.entryName);
+            const entry = this.getEntry(entryName);
+            if (!entry) return;
+            if (!entry.isDirectory || !withsubfolders) return this.deleteEntry(entryName);
 
-            list.forEach(this.deleteEntry);
+            entryList = entryList.filter((child) => {
+                const name = child.entryName;
+                if (!name.startsWith(entryName)) return true;
+                delete entryTable[name];
+                return false;
+            });
+            sortNames();
+            entryNames = entryNames.filter((name) => !name.startsWith(entryName));
+            for (const name of implicitFolders.keys()) {
+                if (name.startsWith(entryName)) implicitFolders.delete(name);
+            }
+            mainHeader.totalEntries = entryList.length;
         },
 
         /**
@@ -5175,11 +6135,13 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
             if (!loadedEntries) {
                 readEntries();
             }
+            if (entryName.endsWith("/")) deletedFolders.add(entryName);
             const entry = entryTable[entryName];
             const index = entryList.indexOf(entry);
             if (index >= 0) {
                 entryList.splice(index, 1);
                 delete entryTable[entryName];
+                entryNames.splice(findInFolder(entryName) - 1, 1);
                 mainHeader.totalEntries = entryList.length;
             }
         },
@@ -5188,6 +6150,7 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
          *  Iterates and returns all nested files and directories of the given entry
          *
          * @param entry
+         * @param {boolean} [subfolders] - if false, only the entry itself is returned
          * @return Array
          */
         getEntryChildren: function (/*ZipEntry*/ entry, subfolders = true) {
@@ -5221,7 +6184,7 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
         getChildCount: function (entry) {
             if (entry && entry.isDirectory) {
                 const list = this.getEntryChildren(entry);
-                return list.includes(entry) ? list.length - 1 : list.length;
+                return (list.includes(entry) ? list.length - 1 : list.length) + countImplicitFolders(entry.entryName);
             }
             return 0;
         },
@@ -5248,19 +6211,21 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
 
             for (const entry of this.entries) {
                 // compress data and set local and entry header accordingly. Reason why is called first
-                const compressedData = entry.getCompressedData();
+                const compressedData = entry.encrypt(entry.getCompressedData());
                 entry.header.offset = dindex;
 
                 // 1. construct local header
                 const localHeader = entry.packLocalHeader();
+                const dataDescriptor = entry.header.dataDescriptorToBinary();
 
                 // 2. offsets
-                const dataLength = localHeader.length + compressedData.length;
+                const dataLength = localHeader.length + compressedData.length + dataDescriptor.length;
                 dindex += dataLength;
 
                 // 3. store values in sequence
                 dataBlock.push(localHeader);
                 dataBlock.push(compressedData);
+                dataBlock.push(dataDescriptor);
 
                 // 4. construct central header
                 const centralHeader = entry.packCentralHeader();
@@ -5271,10 +6236,11 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
                 totalEntries++;
             }
 
-            totalSize += mainHeader.mainHeaderSize; // also includes zip file comment length
             // point to end of data and beginning of central directory first record
             mainHeader.offset = dindex;
             mainHeader.totalEntries = totalEntries;
+            // also includes zip file comment length, known only now: zip64 needs more space
+            totalSize += mainHeader.mainHeaderSize;
 
             dindex = 0;
             const outBuffer = Buffer.alloc(totalSize);
@@ -5302,6 +6268,7 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
             // (Issue 64)
 
             inBuffer = outBuffer;
+            directoryEnd = mainHeader.offset + mainHeader.size;
             loadedEntries = false;
 
             return outBuffer;
@@ -5323,71 +6290,105 @@ module.exports = function (/*Buffer|null*/ inBuffer, /** object */ options) {
                 mainHeader.size = 0;
                 mainHeader.offset = 0;
 
-                const compress2Buffer = function (entryLists) {
-                    if (entryLists.length > 0) {
-                        const entry = entryLists.shift();
-                        const name = entry.entryName + entry.extra.toString();
-                        if (onItemStart) onItemStart(name);
-                        entry.getCompressedDataAsync(function (compressedData) {
-                            if (onItemEnd) onItemEnd(name);
-                            entry.header.offset = dindex;
+                const entries = this.entries;
+                let index = 0;
+                let entry = null;
+                let name = "";
+                let compressedData = null;
 
-                            // 1. construct local header
-                            const localHeader = entry.packLocalHeader();
+                const addEntry = function () {
+                    if (onItemEnd) onItemEnd(name);
+                    compressedData = entry.encrypt(compressedData);
+                    entry.header.offset = dindex;
 
-                            // 2. offsets
-                            const dataLength = localHeader.length + compressedData.length;
-                            dindex += dataLength;
+                    // 1. construct local header
+                    const localHeader = entry.packLocalHeader();
+                    const dataDescriptor = entry.header.dataDescriptorToBinary();
 
-                            // 3. store values in sequence
-                            dataBlock.push(localHeader);
-                            dataBlock.push(compressedData);
+                    // 2. offsets
+                    const dataLength = localHeader.length + compressedData.length + dataDescriptor.length;
+                    dindex += dataLength;
 
-                            // central header
-                            const centalHeader = entry.packCentralHeader();
-                            centralHeaders.push(centalHeader);
-                            mainHeader.size += centalHeader.length;
-                            totalSize += dataLength + centalHeader.length;
-                            totalEntries++;
+                    // 3. store values in sequence
+                    dataBlock.push(localHeader);
+                    dataBlock.push(compressedData);
+                    dataBlock.push(dataDescriptor);
 
-                            compress2Buffer(entryLists);
-                        });
-                    } else {
-                        totalSize += mainHeader.mainHeaderSize; // also includes zip file comment length
-                        // point to end of data and beginning of central directory first record
-                        mainHeader.offset = dindex;
-                        mainHeader.totalEntries = totalEntries;
-
-                        dindex = 0;
-                        const outBuffer = Buffer.alloc(totalSize);
-                        dataBlock.forEach(function (content) {
-                            content.copy(outBuffer, dindex); // write data blocks
-                            dindex += content.length;
-                        });
-                        centralHeaders.forEach(function (content) {
-                            content.copy(outBuffer, dindex); // write central directory entries
-                            dindex += content.length;
-                        });
-
-                        const mh = mainHeader.toBinary();
-                        if (_comment) {
-                            _comment.copy(mh, mh.length - _comment.length); // add zip file comment
-                        }
-
-                        mh.copy(outBuffer, dindex); // write main header
-
-                        // Since we update entry and main header offsets, they are no
-                        // longer valid and we have to reset content using our new buffer
-                        // (Issue 64)
-
-                        inBuffer = outBuffer;
-                        loadedEntries = false;
-
-                        onSuccess(outBuffer);
-                    }
+                    // central header
+                    const centalHeader = entry.packCentralHeader();
+                    centralHeaders.push(centalHeader);
+                    mainHeader.size += centalHeader.length;
+                    totalSize += dataLength + centalHeader.length;
+                    totalEntries++;
                 };
 
-                compress2Buffer(Array.from(this.entries));
+                const finish = function () {
+                    // point to end of data and beginning of central directory first record
+                    mainHeader.offset = dindex;
+                    mainHeader.totalEntries = totalEntries;
+                    // also includes zip file comment length, known only now: zip64 needs more space
+                    totalSize += mainHeader.mainHeaderSize;
+
+                    dindex = 0;
+                    const outBuffer = Buffer.alloc(totalSize);
+                    dataBlock.forEach(function (content) {
+                        content.copy(outBuffer, dindex); // write data blocks
+                        dindex += content.length;
+                    });
+                    centralHeaders.forEach(function (content) {
+                        content.copy(outBuffer, dindex); // write central directory entries
+                        dindex += content.length;
+                    });
+
+                    const mh = mainHeader.toBinary();
+                    if (_comment) {
+                        _comment.copy(mh, mh.length - _comment.length); // add zip file comment
+                    }
+
+                    mh.copy(outBuffer, dindex); // write main header
+
+                    // Since we update entry and main header offsets, they are no
+                    // longer valid and we have to reset content using our new buffer
+                    // (Issue 64)
+
+                    inBuffer = outBuffer;
+                    directoryEnd = mainHeader.offset + mainHeader.size;
+                    loadedEntries = false;
+
+                    onSuccess(outBuffer);
+                };
+
+                // Untouched entries call back synchronously: loop over those instead of
+                // recursing, which overflows the stack on large archives.
+                const processEntries = function () {
+                    while (index < entries.length) {
+                        entry = entries[index++];
+                        name = entry.entryName + entry.extra.toString();
+                        compressedData = null;
+                        if (onItemStart) onItemStart(name);
+
+                        let waiting = false;
+                        entry.getCompressedDataAsync(function (data) {
+                            compressedData = data;
+                            if (!waiting) return;
+                            // compressed on a later tick, where the outer try block is gone
+                            try {
+                                addEntry();
+                                processEntries();
+                            } catch (e) {
+                                onFail(e);
+                            }
+                        });
+                        if (!compressedData) {
+                            waiting = true;
+                            return;
+                        }
+                        addEntry();
+                    }
+                    finish();
+                };
+
+                processEntries();
             } catch (e) {
                 onFail(e);
             }
@@ -50957,6 +51958,13 @@ module.exports = {
 (module) {
 
 module.exports = __WEBPACK_EXTERNAL_createRequire_require("assert");
+
+/***/ },
+
+/***/ 181
+(module) {
+
+module.exports = __WEBPACK_EXTERNAL_createRequire_require("buffer");
 
 /***/ },
 

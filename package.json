@@ -41,7 +41,7 @@
     "@actions/exec": "^3.0.0",
     "@actions/github": "^9.1.1",
     "@octokit/plugin-retry": "^8.1.1",
-    "adm-zip": "^0.6.1",
+    "adm-zip": "^0.7.2",
     "fast-glob": "^3.3.3",
     "picomatch": "^4.0.7",
     "strip-bom": "^5.0.0",
